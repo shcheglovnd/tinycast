@@ -234,14 +234,16 @@ any **OpenAI Compatible** endpoint, including a local one like Ollama.
 
 When you point an OpenAI-shaped connection at a gateway, meaning any base URL other than the preset's
 own, the reasoning effort menu offers **Default** and **None**. **None** turns thinking off on
-gateways that follow DeepSeek's API. For connections with a **Reasoning levels** menu, check the
-levels the model accepts to show them in the reasoning picker.
+gateways that follow DeepSeek's API. Except on OpenRouter, each model in the connection editor also
+has a **Reasoning levels** menu. Check the levels the gateway accepts (**Minimal**, **Low**,
+**Medium**, **High**) and they appear in the reasoning effort menu too.
+
+For models on Google's official Gemini endpoint, **Auto** uses Google's default. Use each model's
+**Reasoning levels** menu in the connection editor to enable the explicit levels you want in chat,
+including **Extra high**. Check that the model supports a level before enabling it.
 
 If a provider refuses a request, the reply shows the error with the provider's own message. Your key
 and header values are hidden from it.
-
-With Gemini Helium on Google's own endpoint, the reasoning menu offers **Auto**, **Minimal**, **Low**,
-**Medium**, **High**, and **Extra high**. Auto uses Google's model default, which is currently High.
 
 ## Web search
 

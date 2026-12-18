@@ -37,8 +37,8 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         return .openAICompatible
     }
 
-    func usesHeliumThinking(for model: String, at baseURL: URL?) -> Bool {
-        self == .gemini && model == "gemini-helium" && GeminiGroundedRequest.supports(baseURL)
+    func usesGeminiAPI(at baseURL: URL?) -> Bool {
+        self == .gemini && GeminiGroundedRequest.supports(baseURL)
     }
 
     /// A vendor's search tool exists only on its own endpoint; OpenRouter's plugin rides any model.
@@ -66,10 +66,6 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         /// Named for OpenRouter's own spelling, where `none` likewise disables reasoning entirely.
         static let thinkingSwitch = ReasoningOptions(
             efforts: [providerDefault, noEffort], defaultEffort: providerDefault)
-
-        static let helium = ReasoningOptions(
-            efforts: [automatic, "minimal", "low", "medium", "high", "xhigh"],
-            defaultEffort: automatic)
 
         func resolvedEffort(_ preferred: String?) -> String? {
             guard !efforts.isEmpty else { return nil }
@@ -104,9 +100,12 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         self.outputLimits = outputLimits
     }
 
+    var usesGeminiAPI: Bool { provider.usesGeminiAPI(at: URL(string: baseURL)) }
+
     /// A preset pointed away from its own API is a gateway, and only a gateway takes a thinking field.
     var takesThinkingField: Bool {
         provider.apiShape(for: URL(string: baseURL)) == .openAICompatible
+            && !usesGeminiAPI
             && baseURL.trimmingCharacters(in: .whitespacesAndNewlines) != provider.defaultBaseURL
     }
 
@@ -117,23 +116,22 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         case .openRouter: return []
         case _ where takesThinkingField: return ReasoningOptions.ladder
         case .anthropic: return ["low", "medium", "high", "xhigh", "max"]
-        case .gemini: return ["minimal", "low", "medium", "high", none]
+        case .gemini: return ["minimal", "low", "medium", "high", "xhigh", none]
         case .openAI, .openAICompatible: return ReasoningOptions.ladder + [none]
         }
     }
 
-    func usesHeliumThinking(for model: String) -> Bool {
-        provider.usesHeliumThinking(for: model, at: URL(string: baseURL))
-    }
-
-    /// Helium's documented options and OpenRouter's catalog supply their own levels.
-    func takesDeclaredLevels(for model: String) -> Bool {
-        !usesHeliumThinking(for: model) && !declarableLevels.isEmpty
-    }
+    /// OpenRouter's catalog names each model's levels, so every other connection takes declared ones.
+    var takesDeclaredLevels: Bool { !declarableLevels.isEmpty }
 
     func reasoningOptions(for model: String) -> ReasoningOptions? {
-        if usesHeliumThinking(for: model) { return .helium }
-        return reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
+        let stored = reasoningOptions?[model]
+        if usesGeminiAPI {
+            let automatic = ReasoningOptions.automatic
+            let declared = declarableLevels.filter { stored?.efforts.contains($0) == true }
+            return ReasoningOptions(efforts: [automatic] + declared, defaultEffort: automatic)
+        }
+        return stored ?? (takesThinkingField ? .thinkingSwitch : nil)
     }
 
     /// A chat keeps the effort it was given, so one this model no longer offers is never sent.
@@ -154,7 +152,6 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     mutating func declareLevels(_ levels: Set<String>, for model: String) {
-        guard takesDeclaredLevels(for: model) else { return }
         var efforts = declarableLevels.filter(levels.contains)
         guard !efforts.isEmpty else {
             reasoningOptions?[model] = nil
@@ -162,9 +159,9 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         }
         if takesThinkingField { efforts.append(ReasoningOptions.noEffort) }
         if reasoningOptions == nil { reasoningOptions = [:] }
+        let defaultEffort = usesGeminiAPI ? ReasoningOptions.automatic : ReasoningOptions.providerDefault
         reasoningOptions?[model] = ReasoningOptions(
-            efforts: [ReasoningOptions.providerDefault] + efforts,
-            defaultEffort: ReasoningOptions.providerDefault)
+            efforts: [defaultEffort] + efforts, defaultEffort: defaultEffort)
     }
 
     var title: String {
@@ -432,9 +429,7 @@ struct AIHTTPConfiguration: Equatable, Sendable {
 
     var requestedEffort: String? {
         if effort == AIConnection.ReasoningOptions.providerDefault { return nil }
-        if effort == AIConnection.ReasoningOptions.automatic,
-            provider.usesHeliumThinking(for: model, at: baseURL)
-        {
+        if effort == AIConnection.ReasoningOptions.automatic, provider.usesGeminiAPI(at: baseURL) {
             return nil
         }
         return effort

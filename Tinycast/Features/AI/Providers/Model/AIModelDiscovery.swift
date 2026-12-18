@@ -312,11 +312,10 @@ extension AIConnection {
                 if outputLimits == nil { outputLimits = [:] }
                 outputLimits?[entry.id] = limit
             }
-            guard !usesHeliumThinking(for: entry.id), reasoningOptions?[entry.id] == nil,
-                let options = entry.reasoningOptions,
+            guard reasoningOptions?[entry.id] == nil, let options = entry.reasoningOptions,
                 !options.efforts.isEmpty
             else { continue }
-            if takesDeclaredLevels(for: entry.id) {
+            if takesDeclaredLevels {
                 declareLevels(Set(options.efforts), for: entry.id)
             } else {
                 if reasoningOptions == nil { reasoningOptions = [:] }

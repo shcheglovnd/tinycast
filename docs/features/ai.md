@@ -421,23 +421,23 @@ and `None`. `takesThinkingField` decides who gets that pair: an OpenAI-shaped pr
 not that preset's own, because a preset pointed away from its own API is a gateway, and a gateway is
 the only destination Tinycast can offer the switch to honestly. Picking a gateway's `None` sends
 `"thinking": {"type": "disabled"}`, which is how DeepSeek and the endpoints that copied its contract
-answer without reasoning first. The connection editor lets a reader declare levels for models whose
-options are unspecified, kept after `Default`. OpenRouter supplies its own catalog. `declarableLevels`
-lists which values the editor can offer: a gateway takes `minimal` through
+answer without reasoning first. Every connection but OpenRouter (`takesDeclaredLevels`) takes levels
+the reader declares per model in the connection editor, kept after `Default`; OpenRouter is left out
+at any URL because its catalog already names each model's levels. `declarableLevels` is the ladder
+each destination defines, so no vendor is sent a field it does not: a gateway takes `minimal` through
 `max` with its `None` always appended; OpenAI takes `minimal` through `max` plus its own `none`;
-Gemini `minimal` through `high` plus `none`; Anthropic `low` through `max` and no `None`. Anthropic's
+Gemini `minimal` through `xhigh` plus `none`; Anthropic `low` through `max` and no `None`. Anthropic's
 `/v1/models` names each model's supported efforts under `capabilities.effort`, so adding a model
 from its catalog, or opening the editor on one saved earlier (`adoptCatalog`), pre-ticks them; OpenAI's
-and Gemini's catalogs do not. On Google's own endpoint, Gemini Helium offers its documented levels
-without a manual declaration. **Auto** leaves the level up to Google, which defaults to **High** for
-Helium. The Anthropic catalog also publishes `max_tokens`, kept in `AIConnection.outputLimits` and
-sent as the Anthropic body's `max_tokens`, so a
+and Gemini's catalogs do not. For an official Gemini connection, users enable the explicit levels
+they want in the connection editor for each model. **Auto** is always available and leaves the
+thinking setting up to Google. Google may reject an explicit level that a model does not support.
+Anthropic's catalog also states each model's `max_tokens`, kept in `AIConnection.outputLimits` and sent as the Anthropic body's `max_tokens`, so a
 thinking model is never cut off by a cap below its own; a model whose ceiling was never read gets
 `AIRequest.defaultMaxOutputTokens` (32,000, the highest every Claude model accepts). `max_tokens`
-does not count against Anthropic's output rate limit, so the ceiling costs nothing unused. A selected
-level is sent as Responses' `reasoning.effort`, Chat Completions' `reasoning_effort`, Anthropic's
-`output_config.effort`, or Gemini's `thinkingConfig.thinkingLevel` for a grounded turn. **Auto** and
-**Default** omit the effort so the provider supplies its default. Levels and output limits are dropped whenever the base URL or provider
+does not count against Anthropic's output rate limit, so the ceiling costs nothing unused. A picked level is sent as Responses' `reasoning.effort`, Chat Completions'
+`reasoning_effort`, Anthropic's `output_config.effort`, or Gemini's `thinkingConfig` on grounded
+turns. Auto and Default leave the effort unset. Levels and output limits are dropped whenever the base URL or provider
 changes, because they describe one destination. A chat and a Quick Action keep their own effort, so
 `AIProviderFactory` sends only one the model still offers (`offeredEffort`): an unticked level, or one
 left behind by a changed provider, is dropped rather than sent. The choice rides in

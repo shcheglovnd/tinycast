@@ -321,7 +321,7 @@ struct AIConnectionEditorPanel: View {
     private func selectedModelRow(_ model: String) -> some View {
         LabeledContent(model) {
             HStack(spacing: Theme.Spacing.md) {
-                if connection.takesDeclaredLevels(for: model) { reasoningLevelsMenu(model) }
+                if connection.takesDeclaredLevels { reasoningLevelsMenu(model) }
                 Button {
                     removeModel(model)
                 } label: {

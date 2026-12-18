@@ -191,12 +191,12 @@ final class AISettingsStore {
         connections.first { $0.id == id }
     }
 
-    /// A saved Helium chat may predate its built-in levels. Match its displayed choice to Google's default.
-    func resolvingHeliumEffort(in selection: AIModelSelection?) -> AIModelSelection? {
-        guard case .api(let id, let model, let effort)? = selection,
-            connection(id: id)?.usesHeliumThinking(for: model) == true
+    /// Older Gemini selections and levels removed from the editor resolve to Auto.
+    func resolvingGeminiEffort(in selection: AIModelSelection?) -> AIModelSelection? {
+        guard let selection, case .api(let id, let model, let effort) = selection,
+            let connection = connection(id: id), connection.usesGeminiAPI
         else { return selection }
-        return selection?.withEffort(AIConnection.ReasoningOptions.helium.resolvedEffort(effort))
+        return selection.withEffort(connection.reasoningOptions(for: model)?.resolvedEffort(effort))
     }
 
     func select(_ selection: AIModelSelection) {
