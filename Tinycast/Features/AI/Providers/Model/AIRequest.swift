@@ -156,6 +156,7 @@ enum AIStreamEvent: Equatable, Sendable {
     case reasoning(String)
     case searching(String?)
     case searched(String?)
+    case geminiGrounding(GeminiGrounding)
     /// What a transport emits; the loop consumes it and never passes it on to the transcript.
     case toolCallRequested(AIToolCall)
     case responseOutput([JSONValue])

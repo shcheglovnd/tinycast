@@ -150,10 +150,11 @@ extension AIProviderTests {
         #expect(router.capabilities(for: "model-a").webSearch)
     }
 
-    @Test func aVendorAPITakesImagesAndHasNoSearchSwitch() {
-        let direct = AIConnection(provider: .gemini, models: ["model-a"])
-        #expect(direct.capabilities(for: "model-a").images)
-        #expect(!direct.capabilities(for: "model-a").webSearch)
+    @Test func aGeminiGatewayTakesImagesAndHasNoSearchSwitch() {
+        let gateway = AIConnection(
+            provider: .gemini, baseURL: "https://gateway.example/v1", models: ["model-a"])
+        #expect(gateway.capabilities(for: "model-a").images)
+        #expect(!gateway.capabilities(for: "model-a").webSearch)
     }
 
     @Test func geminiDiscoveryKeepsGenerationModelsAndStripsTheResourcePrefix() throws {

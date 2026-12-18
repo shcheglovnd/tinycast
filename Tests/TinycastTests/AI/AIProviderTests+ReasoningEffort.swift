@@ -153,7 +153,8 @@ extension AIProviderTests {
             provider: .anthropic, declared: ["minimal", "none", "low", "max"],
             offered: ["default", "low", "max"]),
         VendorLadder(
-            provider: .gemini, declared: ["xhigh", "high", "none"], offered: ["default", "high", "none"])
+            provider: .gemini, declared: ["xhigh", "high", "none"], offered: ["default", "high", "xhigh", "none"]
+        )
     ]
 
     @Test(arguments: vendorLadders)
@@ -167,6 +168,64 @@ extension AIProviderTests {
         var gemini = AIConnection(provider: .gemini, models: ["m"])
         gemini.declareLevels(["xhigh", "high", "none"], for: "m")
         #expect(gemini.offeredEffort("none", for: "m") == "none")
+    }
+
+    @Test func geminiOffersAutoOnlyWhenDeclaredForTheModel() {
+        let first = "gemini-4-neon"
+        let second = "gemini-3.6-flash"
+        var connection = AIConnection(provider: .gemini, models: [first, second])
+        #expect(connection.takesDeclaredLevels)
+        #expect(connection.declarableLevels.contains("auto"))
+        #expect(connection.reasoningOptions(for: first) == nil)
+        #expect(connection.reasoningOptions(for: second) == nil)
+        connection.declareLevels(["auto", "xhigh", "high", "max"], for: first)
+        connection.declareLevels(["minimal", "medium"], for: second)
+        #expect(connection.reasoningOptions(for: first)?.efforts == ["default", "auto", "high", "xhigh"])
+        #expect(connection.reasoningOptions(for: first)?.resolvedEffort(nil) == "default")
+        #expect(connection.reasoningOptions(for: second)?.efforts == ["default", "minimal", "medium"])
+        #expect(connection.offeredEffort("auto", for: first) == "auto")
+        #expect(connection.offeredEffort("auto", for: second) == nil)
+        #expect(connection.offeredEffort("xhigh", for: first) == "xhigh")
+        #expect(connection.offeredEffort("xhigh", for: second) == nil)
+        connection.declareLevels(["high", "xhigh"], for: first)
+        #expect(connection.offeredEffort("auto", for: first) == nil)
+        connection.declareLevels([], for: first)
+        #expect(connection.reasoningOptions(for: first) == nil)
+    }
+
+    @Test func geminiPreservesDeclaredLevelsWhenTheSavedDefaultWasAuto() {
+        let model = "gemini-3.6-flash"
+        var connection = AIConnection(
+            provider: .gemini, baseURL: AIProviderKind.gemini.defaultBaseURL + "/", models: [model],
+            reasoningOptions: [model: .init(efforts: ["auto", "medium"], defaultEffort: "auto")])
+        #expect(connection.reasoningOptions(for: model)?.efforts == ["default", "medium"])
+        #expect(connection.reasoningOptions(for: model)?.resolvedEffort("auto") == "default")
+        #expect(connection.declaredLevels(for: model) == ["medium"])
+        #expect(!connection.takesThinkingField)
+        connection.baseURL = EffortFixtures.gateway
+        connection.dropDeclaredLevels()
+        #expect(connection.reasoningOptions(for: model)?.efforts == ["default", "none"])
+    }
+
+    @MainActor
+    @Test func geminiSelectionsKeepAutoOnlyWhileItIsDeclared() throws {
+        let scratch = try ScratchDefaults()
+        let settings = AISettingsStore(defaults: scratch.defaults)
+        let model = "gemini-4-neon"
+        var connection = AIConnection(provider: .gemini, models: [model])
+        connection.declareLevels(["auto", "high"], for: model)
+        settings.save(connection)
+        let selection = AIModelSelection.api(connection: connection.id, model: model, effort: nil)
+        #expect(settings.defaultModel?.effort == "default")
+        #expect(settings.resolvingGeminiEffort(in: selection)?.effort == "default")
+        #expect(settings.resolvingGeminiEffort(in: selection.withEffort("auto"))?.effort == "auto")
+        #expect(settings.resolvingGeminiEffort(in: selection.withEffort("xhigh"))?.effort == "default")
+        #expect(settings.resolvingGeminiEffort(in: selection.withEffort("high"))?.effort == "high")
+        settings.select(selection.withEffort("auto"))
+        connection.declareLevels(["high"], for: model)
+        settings.save(connection)
+        #expect(settings.defaultModel?.effort == "default")
+        #expect(settings.resolvingGeminiEffort(in: selection.withEffort("auto"))?.effort == "default")
     }
 
     @Test func responsesCarriesTheEffortInItsReasoningObject() {

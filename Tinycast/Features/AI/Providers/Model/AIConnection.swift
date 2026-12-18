@@ -37,13 +37,18 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         return .openAICompatible
     }
 
+    func usesGeminiAPI(at baseURL: URL?) -> Bool {
+        self == .gemini && GeminiGroundedRequest.supports(baseURL)
+    }
+
     /// A vendor's search tool exists only on its own endpoint; OpenRouter's plugin rides any model.
     func offersWebSearch(at baseURL: URL?) -> Bool {
         switch self {
         case .openRouter: return true
         case .openAI: return apiShape(for: baseURL) == .openAIResponses
         case .anthropic: return baseURL?.host()?.lowercased() == "api.anthropic.com"
-        case .gemini, .openAICompatible: return false
+        case .gemini: return GeminiGroundedRequest.supports(baseURL)
+        case .openAICompatible: return false
         }
     }
 }
@@ -52,6 +57,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     struct ReasoningOptions: Codable, Equatable, Sendable {
         static let noEffort = "none"
         static let providerDefault = "default"
+        static let automatic = "auto"
         static let ladder = ["minimal", "low", "medium", "high", "xhigh", "max"]
 
         let efforts: [String]
@@ -94,9 +100,12 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         self.outputLimits = outputLimits
     }
 
+    var usesGeminiAPI: Bool { provider.usesGeminiAPI(at: URL(string: baseURL)) }
+
     /// A preset pointed away from its own API is a gateway, and only a gateway takes a thinking field.
     var takesThinkingField: Bool {
         provider.apiShape(for: URL(string: baseURL)) == .openAICompatible
+            && !usesGeminiAPI
             && baseURL.trimmingCharacters(in: .whitespacesAndNewlines) != provider.defaultBaseURL
     }
 
@@ -107,7 +116,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         case .openRouter: return []
         case _ where takesThinkingField: return ReasoningOptions.ladder
         case .anthropic: return ["low", "medium", "high", "xhigh", "max"]
-        case .gemini: return ["minimal", "low", "medium", "high", none]
+        case .gemini: return [ReasoningOptions.automatic, "minimal", "low", "medium", "high", "xhigh", none]
         case .openAI, .openAICompatible: return ReasoningOptions.ladder + [none]
         }
     }
@@ -116,7 +125,14 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     var takesDeclaredLevels: Bool { !declarableLevels.isEmpty }
 
     func reasoningOptions(for model: String) -> ReasoningOptions? {
-        reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
+        guard usesGeminiAPI else {
+            return reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
+        }
+        let declared = declaredLevels(for: model)
+        let efforts = declarableLevels.filter(declared.contains)
+        guard !efforts.isEmpty else { return nil }
+        return ReasoningOptions(
+            efforts: [ReasoningOptions.providerDefault] + efforts, defaultEffort: ReasoningOptions.providerDefault)
     }
 
     /// A chat keeps the effort it was given, so one this model no longer offers is never sent.
@@ -133,7 +149,8 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     func declaredLevels(for model: String) -> Set<String> {
-        Set(reasoningOptions?[model]?.efforts.filter(declarableLevels.contains) ?? [])
+        guard let stored = reasoningOptions?[model] else { return [] }
+        return Set(stored.efforts.filter { $0 != stored.defaultEffort && declarableLevels.contains($0) })
     }
 
     mutating func declareLevels(_ levels: Set<String>, for model: String) {
@@ -377,6 +394,7 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         case openAICompatible
         case openAIResponses
         case anthropic
+        case geminiGrounded
     }
 
     let provider: AIProviderKind
@@ -402,11 +420,26 @@ struct AIHTTPConfiguration: Equatable, Sendable {
 
     var shape: APIShape { provider.apiShape(for: baseURL) }
 
-    var requestedEffort: String? {
-        effort == AIConnection.ReasoningOptions.providerDefault ? nil : effort
+    func shape(for request: AIRequest) -> APIShape {
+        if provider == .gemini, request.webSearch, request.tools.isEmpty,
+            provider.offersWebSearch(at: baseURL)
+        {
+            return .geminiGrounded
+        }
+        return shape
     }
 
-    var endpointURL: URL {
+    var requestedEffort: String? {
+        if effort == AIConnection.ReasoningOptions.providerDefault { return nil }
+        if effort == AIConnection.ReasoningOptions.automatic, provider.usesGeminiAPI(at: baseURL) {
+            return nil
+        }
+        return effort
+    }
+
+    var endpointURL: URL { endpointURL(for: shape) }
+
+    func endpointURL(for shape: APIShape) -> URL {
         switch shape {
         case .openAIResponses:
             if baseURL.path.hasSuffix("/responses") { return baseURL }
@@ -421,6 +454,8 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         case .anthropic:
             if baseURL.path.hasSuffix("/messages") { return baseURL }
             return baseURL.appending(path: "v1/messages")
+        case .geminiGrounded:
+            return GeminiGroundedRequest.endpoint(model: model)
         }
     }
 }
