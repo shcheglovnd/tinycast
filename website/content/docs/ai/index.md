@@ -238,9 +238,10 @@ gateways that follow DeepSeek's API. Except on OpenRouter, each model in the con
 has a **Reasoning levels** menu. Check the levels the gateway accepts (**Minimal**, **Low**,
 **Medium**, **High**) and they appear in the reasoning effort menu too.
 
-For models on Google's official Gemini endpoint, **Auto** uses Google's default. Use each model's
-**Reasoning levels** menu in the connection editor to enable the explicit levels you want in chat,
-including **Extra high**. Check that the model supports a level before enabling it.
+For models on Google's official Gemini endpoint, use each model's **Reasoning levels** menu to
+enable the choices you want in chat, including **Auto** and **Extra high**. **Default** stays
+selected until you pick a different effort. Both **Default** and **Auto** leave the effort up
+to Google. Check that the model supports an explicit level before enabling it.
 
 If a provider refuses a request, the reply shows the error with the provider's own message. Your key
 and header values are hidden from it.

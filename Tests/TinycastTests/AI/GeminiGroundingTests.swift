@@ -58,7 +58,7 @@ struct GeminiGroundingTests {
         #expect(configuration.shape(for: AIRequest(messages: [], webSearch: true)) == .openAICompatible)
     }
 
-    @Test(arguments: ["auto", "minimal", "low", "medium", "high", "xhigh"])
+    @Test(arguments: ["default", "auto", "minimal", "low", "medium", "high", "xhigh"])
     func declaredGeminiEffortUsesTheSelectedRequestFormat(_ effort: String) throws {
         let configuration = AIHTTPConfiguration(
             provider: .gemini, baseURL: Self.google, model: "test-gemini-model", effort: effort)
@@ -67,7 +67,7 @@ struct GeminiGroundingTests {
         let grounded = AIRequestBody.make(
             AIRequest(messages: messages, webSearch: true), configuration: configuration)
         let generation = try #require(grounded["generationConfig"] as? [String: Any])
-        if effort == "auto" {
+        if effort == "auto" || effort == "default" {
             #expect(plain["reasoning_effort"] == nil)
             #expect(generation["thinkingConfig"] == nil)
         } else {

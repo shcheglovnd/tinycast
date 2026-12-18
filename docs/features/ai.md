@@ -430,8 +430,8 @@ Gemini `minimal` through `xhigh` plus `none`; Anthropic `low` through `max` and 
 `/v1/models` names each model's supported efforts under `capabilities.effort`, so adding a model
 from its catalog, or opening the editor on one saved earlier (`adoptCatalog`), pre-ticks them; OpenAI's
 and Gemini's catalogs do not. For an official Gemini connection, users enable the explicit levels
-they want in the connection editor for each model. **Auto** is always available and leaves the
-thinking setting up to Google. Google may reject an explicit level that a model does not support.
+they want in the connection editor for each model, including **Auto** and **Extra high**.
+**Default** stays the initial choice. Google may reject an explicit level that a model does not support.
 Anthropic's catalog also states each model's `max_tokens`, kept in `AIConnection.outputLimits` and sent as the Anthropic body's `max_tokens`, so a
 thinking model is never cut off by a cap below its own; a model whose ceiling was never read gets
 `AIRequest.defaultMaxOutputTokens` (32,000, the highest every Claude model accepts). `max_tokens`

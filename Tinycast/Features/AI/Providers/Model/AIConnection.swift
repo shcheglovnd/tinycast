@@ -116,7 +116,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         case .openRouter: return []
         case _ where takesThinkingField: return ReasoningOptions.ladder
         case .anthropic: return ["low", "medium", "high", "xhigh", "max"]
-        case .gemini: return ["minimal", "low", "medium", "high", "xhigh", none]
+        case .gemini: return [ReasoningOptions.automatic, "minimal", "low", "medium", "high", "xhigh", none]
         case .openAI, .openAICompatible: return ReasoningOptions.ladder + [none]
         }
     }
@@ -125,13 +125,14 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     var takesDeclaredLevels: Bool { !declarableLevels.isEmpty }
 
     func reasoningOptions(for model: String) -> ReasoningOptions? {
-        let stored = reasoningOptions?[model]
-        if usesGeminiAPI {
-            let automatic = ReasoningOptions.automatic
-            let declared = declarableLevels.filter { stored?.efforts.contains($0) == true }
-            return ReasoningOptions(efforts: [automatic] + declared, defaultEffort: automatic)
+        guard usesGeminiAPI else {
+            return reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
         }
-        return stored ?? (takesThinkingField ? .thinkingSwitch : nil)
+        let declared = declaredLevels(for: model)
+        let efforts = declarableLevels.filter(declared.contains)
+        guard !efforts.isEmpty else { return nil }
+        return ReasoningOptions(
+            efforts: [ReasoningOptions.providerDefault] + efforts, defaultEffort: ReasoningOptions.providerDefault)
     }
 
     /// A chat keeps the effort it was given, so one this model no longer offers is never sent.
@@ -148,7 +149,8 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     func declaredLevels(for model: String) -> Set<String> {
-        Set(reasoningOptions?[model]?.efforts.filter(declarableLevels.contains) ?? [])
+        guard let stored = reasoningOptions?[model] else { return [] }
+        return Set(stored.efforts.filter { $0 != stored.defaultEffort && declarableLevels.contains($0) })
     }
 
     mutating func declareLevels(_ levels: Set<String>, for model: String) {
@@ -159,9 +161,9 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         }
         if takesThinkingField { efforts.append(ReasoningOptions.noEffort) }
         if reasoningOptions == nil { reasoningOptions = [:] }
-        let defaultEffort = usesGeminiAPI ? ReasoningOptions.automatic : ReasoningOptions.providerDefault
         reasoningOptions?[model] = ReasoningOptions(
-            efforts: [defaultEffort] + efforts, defaultEffort: defaultEffort)
+            efforts: [ReasoningOptions.providerDefault] + efforts,
+            defaultEffort: ReasoningOptions.providerDefault)
     }
 
     var title: String {

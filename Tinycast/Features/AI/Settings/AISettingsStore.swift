@@ -191,7 +191,7 @@ final class AISettingsStore {
         connections.first { $0.id == id }
     }
 
-    /// Older Gemini selections and levels removed from the editor resolve to Auto.
+    /// A Gemini picker follows the declared levels even when a chat saved a level that is now hidden.
     func resolvingGeminiEffort(in selection: AIModelSelection?) -> AIModelSelection? {
         guard let selection, case .api(let id, let model, let effort) = selection,
             let connection = connection(id: id), connection.usesGeminiAPI
