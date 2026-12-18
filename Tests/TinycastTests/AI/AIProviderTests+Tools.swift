@@ -158,7 +158,8 @@ extension AIProviderTests {
         SearchRoute(provider: .openRouter, baseURL: nil, searches: true),
         SearchRoute(provider: .openAI, baseURL: "https://gateway.example/v1", searches: false),
         SearchRoute(provider: .anthropic, baseURL: "https://gateway.example/anthropic", searches: false),
-        SearchRoute(provider: .gemini, baseURL: nil, searches: false),
+        SearchRoute(provider: .gemini, baseURL: nil, searches: true),
+        SearchRoute(provider: .gemini, baseURL: "https://gateway.example/v1", searches: false),
         SearchRoute(provider: .openAICompatible, baseURL: nil, searches: false)
     ]
 
