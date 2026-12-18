@@ -198,7 +198,7 @@ extension AIProviderTests {
         store.select(.api(connection: firstID, model: "model-b", effort: "low"))
         let reopened = AISettingsStore(defaults: scratch.defaults)
         reopened.removeConnection(id: firstID)
-        #expect(reopened.defaultModel == .api(connection: secondID, model: "gemini-model", effort: nil))
+        #expect(reopened.defaultModel == .api(connection: secondID, model: "gemini-model", effort: "auto"))
     }
 
     // MARK: Installed providers
