@@ -73,7 +73,7 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
 
     private var effortBinding: Binding<String> {
         Binding(
-            get: { selection?.effort ?? "" },
+            get: { settings.resolvingHeliumEffort(in: selection)?.effort ?? "" },
             set: { effort in
                 guard let selection else { return }
                 select(selection.withEffort(effort))

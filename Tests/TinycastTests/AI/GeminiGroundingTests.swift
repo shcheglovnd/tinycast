@@ -58,6 +58,57 @@ struct GeminiGroundingTests {
         #expect(configuration.shape(for: AIRequest(messages: [], webSearch: true)) == .openAICompatible)
     }
 
+    @Test func heliumOffersGooglesLevelsEvenWithOlderDeclarations() {
+        let model = "gemini-helium"
+        let connection = AIConnection(
+            provider: .gemini, models: [model],
+            reasoningOptions: [model: .init(efforts: ["default", "low", "none"], defaultEffort: "default")])
+        let options = connection.reasoningOptions(for: model)
+        #expect(options?.efforts == ["auto", "minimal", "low", "medium", "high", "xhigh"])
+        #expect(options?.resolvedEffort(nil) == "auto")
+        #expect(connection.offeredEffort("none", for: model) == nil)
+        #expect(connection.offeredEffort("xhigh", for: model) == "xhigh")
+        #expect(!connection.takesDeclaredLevels(for: model))
+
+        var gateway = connection
+        gateway.baseURL = "https://gateway.example/v1"
+        gateway.declareLevels(["low"], for: model)
+        #expect(gateway.takesDeclaredLevels(for: model))
+        #expect(gateway.reasoningOptions(for: model)?.efforts == ["default", "low", "none"])
+    }
+
+    @Test(arguments: ["auto", "minimal", "low", "medium", "high", "xhigh"])
+    func heliumSendsOnlyTheChosenLevelOnBothGoogleRoutes(_ effort: String) throws {
+        let configuration = AIHTTPConfiguration(
+            provider: .gemini, baseURL: Self.google, model: "gemini-helium", effort: effort)
+        let messages = [AIMessage(role: .user, text: "Hello")]
+        let plain = AIRequestBody.make(AIRequest(messages: messages), configuration: configuration)
+        let grounded = AIRequestBody.make(
+            AIRequest(messages: messages, webSearch: true), configuration: configuration)
+        let generation = try #require(grounded["generationConfig"] as? [String: Any])
+        let thinking = generation["thinkingConfig"] as? [String: String]
+        if effort == "auto" {
+            #expect(plain["reasoning_effort"] == nil)
+            #expect(generation["thinkingConfig"] == nil)
+        } else {
+            #expect(plain["reasoning_effort"] as? String == effort)
+            #expect(thinking == ["thinkingLevel": effort.uppercased()])
+        }
+    }
+
+    @MainActor
+    @Test func savedHeliumSelectionsShowAutoUntilAValidLevelIsChosen() throws {
+        let scratch = try ScratchDefaults()
+        let settings = AISettingsStore(defaults: scratch.defaults)
+        let connection = AIConnection(provider: .gemini, models: ["gemini-helium"])
+        settings.save(connection)
+        let selection = AIModelSelection.api(connection: connection.id, model: "gemini-helium", effort: nil)
+        #expect(settings.resolvingHeliumEffort(in: selection)?.effort == "auto")
+        #expect(settings.resolvingHeliumEffort(in: selection.withEffort("default"))?.effort == "auto")
+        #expect(settings.resolvingHeliumEffort(in: selection.withEffort("none"))?.effort == "auto")
+        #expect(settings.resolvingHeliumEffort(in: selection.withEffort("high"))?.effort == "high")
+    }
+
     @Test func theStreamKeepsTheAnswerWithItsSourcesAndWidget() throws {
         var decoder = AIStreamDecoder(shape: .geminiGrounded)
         #expect(

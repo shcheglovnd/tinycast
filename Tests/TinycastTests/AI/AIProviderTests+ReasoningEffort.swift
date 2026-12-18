@@ -126,13 +126,15 @@ extension AIProviderTests {
     }
 
     @Test func gatewaysAndVendorsTakeDeclaredLevelsButOpenRouterDoesNot() {
-        #expect(EffortFixtures.declaredGateway.takesDeclaredLevels, "a gateway takes declared levels")
+        #expect(
+            EffortFixtures.declaredGateway.takesDeclaredLevels(for: "m"), "a gateway takes declared levels")
         var vendor = EffortFixtures.declaredGateway
         vendor.baseURL = AIProviderKind.openAI.defaultBaseURL
         vendor.dropDeclaredLevels()
-        #expect(vendor.takesDeclaredLevels, "and so does a vendor's own URL")
+        #expect(vendor.takesDeclaredLevels(for: "m"), "and so does a vendor's own URL")
         #expect(
-            !AIConnection(provider: .openRouter, baseURL: "https://proxy.example/v1").takesDeclaredLevels,
+            !AIConnection(provider: .openRouter, baseURL: "https://proxy.example/v1").takesDeclaredLevels(
+                for: "m"),
             "OpenRouter at any URL does not, because its catalog names the levels")
     }
 

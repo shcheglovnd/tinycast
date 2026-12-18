@@ -643,8 +643,10 @@ final class AIChatCoordinator {
 
     /// The chat's own model while it is still reachable; otherwise the default a new chat takes.
     func model(for chat: AIChatState) -> AIModelSelection? {
-        if let own = chat.session.model, isReachable(own) { return own }
-        return core.aiSettings.defaultModel
+        if let own = chat.session.model, isReachable(own) {
+            return core.aiSettings.resolvingHeliumEffort(in: own)
+        }
+        return core.aiSettings.resolvingHeliumEffort(in: core.aiSettings.defaultModel)
     }
 
     /// A route removed in Settings falls back to the default rather than failing the chat.

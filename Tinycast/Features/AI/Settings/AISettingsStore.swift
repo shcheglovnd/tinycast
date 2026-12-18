@@ -191,6 +191,14 @@ final class AISettingsStore {
         connections.first { $0.id == id }
     }
 
+    /// A saved Helium chat may predate its built-in levels. Match its displayed choice to Google's default.
+    func resolvingHeliumEffort(in selection: AIModelSelection?) -> AIModelSelection? {
+        guard case .api(let id, let model, let effort)? = selection,
+            connection(id: id)?.usesHeliumThinking(for: model) == true
+        else { return selection }
+        return selection?.withEffort(AIConnection.ReasoningOptions.helium.resolvedEffort(effort))
+    }
+
     func select(_ selection: AIModelSelection) {
         if case .api(let connection, let model, _) = selection {
             guard self.connection(id: connection)?.models.contains(model) == true else { return }

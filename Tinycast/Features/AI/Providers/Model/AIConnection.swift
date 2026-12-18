@@ -37,6 +37,10 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         return .openAICompatible
     }
 
+    func usesHeliumThinking(for model: String, at baseURL: URL?) -> Bool {
+        self == .gemini && model == "gemini-helium" && GeminiGroundedRequest.supports(baseURL)
+    }
+
     /// A vendor's search tool exists only on its own endpoint; OpenRouter's plugin rides any model.
     func offersWebSearch(at baseURL: URL?) -> Bool {
         switch self {
@@ -53,6 +57,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     struct ReasoningOptions: Codable, Equatable, Sendable {
         static let noEffort = "none"
         static let providerDefault = "default"
+        static let automatic = "auto"
         static let ladder = ["minimal", "low", "medium", "high", "xhigh", "max"]
 
         let efforts: [String]
@@ -61,6 +66,10 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         /// Named for OpenRouter's own spelling, where `none` likewise disables reasoning entirely.
         static let thinkingSwitch = ReasoningOptions(
             efforts: [providerDefault, noEffort], defaultEffort: providerDefault)
+
+        static let helium = ReasoningOptions(
+            efforts: [automatic, "minimal", "low", "medium", "high", "xhigh"],
+            defaultEffort: automatic)
 
         func resolvedEffort(_ preferred: String?) -> String? {
             guard !efforts.isEmpty else { return nil }
@@ -113,11 +122,18 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
-    /// OpenRouter's catalog names each model's levels, so every other connection takes declared ones.
-    var takesDeclaredLevels: Bool { !declarableLevels.isEmpty }
+    func usesHeliumThinking(for model: String) -> Bool {
+        provider.usesHeliumThinking(for: model, at: URL(string: baseURL))
+    }
+
+    /// Helium's documented options and OpenRouter's catalog supply their own levels.
+    func takesDeclaredLevels(for model: String) -> Bool {
+        !usesHeliumThinking(for: model) && !declarableLevels.isEmpty
+    }
 
     func reasoningOptions(for model: String) -> ReasoningOptions? {
-        reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
+        if usesHeliumThinking(for: model) { return .helium }
+        return reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
     }
 
     /// A chat keeps the effort it was given, so one this model no longer offers is never sent.
@@ -138,6 +154,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     mutating func declareLevels(_ levels: Set<String>, for model: String) {
+        guard takesDeclaredLevels(for: model) else { return }
         var efforts = declarableLevels.filter(levels.contains)
         guard !efforts.isEmpty else {
             reasoningOptions?[model] = nil
@@ -414,7 +431,13 @@ struct AIHTTPConfiguration: Equatable, Sendable {
     }
 
     var requestedEffort: String? {
-        effort == AIConnection.ReasoningOptions.providerDefault ? nil : effort
+        if effort == AIConnection.ReasoningOptions.providerDefault { return nil }
+        if effort == AIConnection.ReasoningOptions.automatic,
+            provider.usesHeliumThinking(for: model, at: baseURL)
+        {
+            return nil
+        }
+        return effort
     }
 
     var endpointURL: URL { endpointURL(for: shape) }
