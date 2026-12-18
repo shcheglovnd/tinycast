@@ -246,8 +246,15 @@ and header values are hidden from it.
 **Settings → AI → Web search** is off by default. Your prompts are only sent to a search engine after
 you turn it on.
 
-It works with **Codex** and with **OpenRouter** models. Searches appear inline in the reply with the
-query that was used, and sources are linked by name.
+Web search is available through supported providers, including **Codex**, **OpenRouter**, and
+**Google Gemini** on Google's own endpoint. When Gemini searches, the chat shows its answer,
+source links, and Google search suggestions together. A turn addressed to an `@server` uses that
+tool server.
+
+Google can retain grounded prompts, context, and output for 30 days. Tinycast keeps the answer text
+in local chat history for up to 730 days. The live reply holds the sources and search suggestions.
+Grounded answer text stays out of iCloud sync, transcript exports, and later prompts.
+[Google Gemini API Terms](https://ai.google.dev/gemini-api/terms#grounding-with-google-search)
 
 In the AI Chat window, **+ → Web Search** turns the same setting on and off. While it's on, a
 **Search** button sits next to **+**. Click it to turn web search off.

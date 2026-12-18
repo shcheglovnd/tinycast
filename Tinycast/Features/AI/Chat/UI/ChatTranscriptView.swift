@@ -197,7 +197,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
     /// Read only once the reply is done: a link half-streamed is not a source yet.
     private var references: [ChatReference] {
         guard message.role == .assistant, message.state != .streaming else { return [] }
-        return ChatReferences.extract(from: parts.text)
+        return message.geminiGrounding?.sources ?? ChatReferences.extract(from: parts.text)
     }
 
     /// The palette aligns a reply with its header's chevron; the window, with the composer's edge.
@@ -325,6 +325,9 @@ private struct ChatMessageView: View, @MainActor Equatable {
                     ChatSuggestionChips(choices: parts.choices, onChoose: onChoose)
                 }
                 if !references.isEmpty { ChatSourcesView(references: references) }
+                if let grounding = message.geminiGrounding, message.state != .streaming {
+                    GeminiSearchSuggestionsView(html: grounding.suggestionsHTML)
+                }
             }
             .environment(\.chatCitations, ChatReferences.numbers(for: references))
         } else {

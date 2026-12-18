@@ -5,10 +5,11 @@ enum AIRequestBody {
     static func make(
         _ input: AIRequest, configuration: AIHTTPConfiguration
     ) -> [String: Any] {
-        switch configuration.shape {
+        switch configuration.shape(for: input) {
         case .openAIResponses: return responses(input, configuration: configuration)
         case .openAICompatible: return openAI(input, configuration: configuration)
         case .anthropic: return anthropic(input, configuration: configuration)
+        case .geminiGrounded: return GeminiGroundedRequest.body(input, configuration: configuration)
         }
     }
 

@@ -31,7 +31,8 @@ struct ChatSession: Equatable, Sendable {
     }
 
     var preview: String {
-        guard let text = messages.last(where: { !$0.text.isEmpty })?.text else { return "" }
+        guard let text = messages.last(where: { !$0.text.isEmpty && !$0.isGeminiGrounded })?.text
+        else { return "" }
         return Self.summary(text, limit: 120)
     }
 
@@ -43,7 +44,7 @@ struct ChatSession: Equatable, Sendable {
 
     /// `textBudget` is the route's, not the chat's: on-device windows hold far less than a cloud.
     func requestMessages(textBudget: Int = Self.defaultTextBudget) -> [AIMessage] {
-        Self.boundedContext(
+        return Self.boundedContext(
             historyMessages.map { message in
                 AIMessage(
                     role: message.role == .user ? .user : .assistant,
@@ -53,9 +54,9 @@ struct ChatSession: Equatable, Sendable {
 
     static let defaultTextBudget = 100_000
 
-    /// The turns a request may carry as history: a failed or unfinished reply never goes out.
+    /// Only completed replies available for reuse can travel with a request.
     var historyMessages: [ChatMessage] {
-        messages.filter { $0.role == .user || $0.state == .complete }
+        messages.filter { $0.role == .user || ($0.state == .complete && !$0.isGeminiGrounded) }
     }
 
     /// Counted in the budget's own unit; past `textBudget` the oldest turns stop going out.
@@ -135,7 +136,9 @@ struct ChatSession: Equatable, Sendable {
     func markdownTranscript(title: String) -> String {
         var parts = ["# \(title)"]
         for message in messages
-        where !message.text.isEmpty || !message.documents.isEmpty || !message.images.isEmpty {
+        where !message.isGeminiGrounded
+            && (!message.text.isEmpty || !message.documents.isEmpty || !message.images.isEmpty)
+        {
             let speaker = message.role == .user ? String(localized: "You") : String(localized: "AI")
             var turn = "**\(speaker)**"
             let names =

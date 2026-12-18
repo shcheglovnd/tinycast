@@ -43,7 +43,8 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .openRouter: return true
         case .openAI: return apiShape(for: baseURL) == .openAIResponses
         case .anthropic: return baseURL?.host()?.lowercased() == "api.anthropic.com"
-        case .gemini, .openAICompatible: return false
+        case .gemini: return GeminiGroundedRequest.supports(baseURL)
+        case .openAICompatible: return false
         }
     }
 }
@@ -377,6 +378,7 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         case openAICompatible
         case openAIResponses
         case anthropic
+        case geminiGrounded
     }
 
     let provider: AIProviderKind
@@ -402,11 +404,22 @@ struct AIHTTPConfiguration: Equatable, Sendable {
 
     var shape: APIShape { provider.apiShape(for: baseURL) }
 
+    func shape(for request: AIRequest) -> APIShape {
+        if provider == .gemini, request.webSearch, request.tools.isEmpty,
+            provider.offersWebSearch(at: baseURL)
+        {
+            return .geminiGrounded
+        }
+        return shape
+    }
+
     var requestedEffort: String? {
         effort == AIConnection.ReasoningOptions.providerDefault ? nil : effort
     }
 
-    var endpointURL: URL {
+    var endpointURL: URL { endpointURL(for: shape) }
+
+    func endpointURL(for shape: APIShape) -> URL {
         switch shape {
         case .openAIResponses:
             if baseURL.path.hasSuffix("/responses") { return baseURL }
@@ -421,6 +434,8 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         case .anthropic:
             if baseURL.path.hasSuffix("/messages") { return baseURL }
             return baseURL.appending(path: "v1/messages")
+        case .geminiGrounded:
+            return GeminiGroundedRequest.endpoint(model: model)
         }
     }
 }

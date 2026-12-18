@@ -41,7 +41,8 @@ final class AIChatState {
     func send(
         _ input: String, using provider: any AIProvider, model: AIModelSelection? = nil,
         webSearch: Bool = false, instructions: String? = nil,
-        contextBudget: Int = ChatSession.defaultTextBudget, toolScope: String? = nil
+        contextBudget: Int = ChatSession.defaultTextBudget,
+        toolScope: String? = nil
     ) -> Bool {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pendingAttachments.isEmpty, !isStreaming else { return false }
@@ -100,7 +101,8 @@ final class AIChatState {
     ) {
         let request = AIRequest(
             instructions: instructions,
-            messages: session.requestMessages(textBudget: contextBudget), webSearch: webSearch,
+            messages: session.requestMessages(textBudget: contextBudget),
+            webSearch: webSearch,
             conversationID: session.id)
         session.append(ChatMessage(role: .assistant, text: "", state: .streaming))
         session.preset?.toolScope = toolScope
@@ -269,6 +271,11 @@ final class AIChatState {
                 message.searches[index].query = message.searches[index].query ?? query
             }
             message.searches = message.searches.map { Self.completed($0) }
+            session.replaceLast(with: message)
+        case .geminiGrounding(let grounding):
+            guard var message = session.messages.last, message.role == .assistant else { return }
+            message.geminiGrounding = grounding
+            message.isGeminiGrounded = true
             session.replaceLast(with: message)
         case .toolCall(let id, let origin, let title):
             flushPendingText()
