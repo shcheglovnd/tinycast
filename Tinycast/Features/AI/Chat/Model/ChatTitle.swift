@@ -17,8 +17,8 @@ enum ChatTitle {
         else { return nil }
         let asked = "User: \(question.text.prefix(excerptLength))"
         guard
-            let answer = session.historyMessages.first(where: {
-                $0.role == .assistant && $0.state == .complete && !$0.text.isEmpty
+            let answer = session.messages.first(where: {
+                $0.role == .assistant && $0.state == .complete && !$0.isGeminiGrounded && !$0.text.isEmpty
             })
         else { return asked }
         return asked + "\nAssistant: \(ChatChoices.split(answer.text).text.prefix(excerptLength))"

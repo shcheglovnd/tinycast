@@ -44,19 +44,24 @@ struct ChatSession: Equatable, Sendable {
 
     /// `textBudget` is the route's, not the chat's: on-device windows hold far less than a cloud.
     func requestMessages(textBudget: Int = Self.defaultTextBudget) -> [AIMessage] {
-        return Self.boundedContext(
-            historyMessages.map { message in
-                AIMessage(
-                    role: message.role == .user ? .user : .assistant,
-                    text: message.text, images: message.images, documents: message.documents)
-            }, textBudget: textBudget)
+        Self.boundedContext(historyMessages, textBudget: textBudget)
     }
 
     static let defaultTextBudget = 100_000
 
-    /// Only completed replies available for reuse can travel with a request.
-    var historyMessages: [ChatMessage] {
-        messages.filter { $0.role == .user || ($0.state == .complete && !$0.isGeminiGrounded) }
+    var historyMessages: [AIMessage] {
+        messages.compactMap { message in
+            guard message.role == .user || message.state == .complete else { return nil }
+            // Omitting the reply entirely makes the old question look unanswered on a later turn.
+            if message.role == .assistant, message.isGeminiGrounded {
+                return AIMessage(
+                    role: .assistant,
+                    text: "I answered the preceding question using Google Search. The answer text is unavailable here.")
+            }
+            return AIMessage(
+                role: message.role == .user ? .user : .assistant,
+                text: message.text, images: message.images, documents: message.documents)
+        }
     }
 
     /// Counted in the budget's own unit; past `textBudget` the oldest turns stop going out.
@@ -73,7 +78,7 @@ struct ChatSession: Equatable, Sendable {
         var remaining = textBudget
         let tail = history[(newest + 1)...]
         remaining -= tail.reduce(0) { $0 + $1.text.utf8.count }
-        var head: [ChatMessage.Role] = []
+        var head: [AIMessage.Role] = []
         for message in history[..<newest].reversed() {
             remaining -= message.text.utf8.count
             guard remaining >= 0 else { break }

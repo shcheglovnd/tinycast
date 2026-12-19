@@ -239,6 +239,27 @@ struct GeminiGroundingTests {
         }
     }
 
+    @Test func followUpsKeepTheEarlierSearchTurnAnswered() throws {
+        let first = ChatMessage(role: .user, text: "What is the title of RFC 9110?")
+        let result = ChatMessage(role: .assistant, text: "HTTP Semantics", isGeminiGrounded: true)
+        let followUp = ChatMessage(role: .user, text: "What about RFC 9111?")
+        let session = ChatSession(messages: [first, result, followUp])
+        let request = AIRequest(messages: session.requestMessages(), webSearch: true)
+
+        #expect(request.messages.map(\.role) == [.user, .assistant, .user])
+        #expect(request.messages.first?.text == first.text)
+        #expect(request.messages.last?.text == followUp.text)
+        #expect(session.sentMessageCount() == request.messages.count)
+        #expect(session.requestMessages(textBudget: followUp.text.utf8.count).map(\.text) == [followUp.text])
+
+        let configuration = AIHTTPConfiguration(provider: .gemini, baseURL: Self.google, model: Self.model)
+        let body = AIRequestBody.make(request, configuration: configuration)
+        let steps = try #require(body["input"] as? [[String: Any]])
+        #expect(steps.compactMap { $0["type"] as? String } == ["user_input", "model_output", "user_input"])
+        let encoded = try JSONSerialization.data(withJSONObject: body)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains(result.text))
+    }
+
     @MainActor
     @Test func onlyTheLocalHistoryKeepsTheAnswerTextAndExpiresIt() throws {
         let scratch = try ScratchDirectory("gemini-grounding")
@@ -256,7 +277,9 @@ struct GeminiGroundingTests {
         #expect(savedReply.text == answer.text)
         #expect(savedReply.isGeminiGrounded)
         #expect(savedReply.geminiGrounding == nil)
-        #expect(saved.requestMessages().map(\.text) == ["What's new?"])
+        #expect(saved.requestMessages().map(\.role) == [.user, .assistant])
+        #expect(!saved.requestMessages().contains { $0.text == answer.text })
+        #expect(ChatTitle.description(of: saved) == "User: What's new?")
         #expect(saved.preview == "What's new?")
         #expect(!saved.markdownTranscript(title: "News").contains(answer.text))
 

@@ -1025,7 +1025,8 @@ remote loads disabled. Explicit Gemini 2.5 thinking budgets use
 An explicit `@server` uses the OpenAI-compatible tool route.
 Grounded answer text stays in local chat history for up to 730 days. Sources and suggestions stay
 with the live reply. Grounded replies are excluded from iCloud, exported transcripts, model context,
-and generated chat titles.
+and generated chat titles. In model context a completed grounded reply becomes an acknowledgement
+that its question was answered, so the next request keeps the earlier topic without reusing the result.
 The web-search instructions ask for citations linked by the publication's name; the model
 otherwise labels them "Read more".
 
