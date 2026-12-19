@@ -459,6 +459,7 @@ struct RootPaletteView: View {
             .onChange(of: vm.query) {
                 resetCompactSelection()
                 if vm.collapseQueryLineBreaks() { return }
+                revealSearchCaretAfterLayout()
                 land(restoringSelection: true)
                 if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
                 if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
@@ -1011,10 +1012,19 @@ struct RootPaletteView: View {
             // The panel resolves the pointer against this rather than hit-testing for the field.
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .global)
-            } action: {
+            } action: { frame in
+                let resized = frame.width != vm.searchFieldFrame.width
                 // A hidden field takes no caret, so it claims no I-beam region either.
-                vm.searchFieldFrame = hidesSearchField ? .zero : $0
+                vm.searchFieldFrame = hidesSearchField ? .zero : frame
+                if resized { revealSearchCaretAfterLayout() }
             }
+    }
+
+    private func revealSearchCaretAfterLayout() {
+        Task { @MainActor in
+            guard searchFocused, argumentFocused == nil, !hidesSearchField, !menuOpen else { return }
+            (hostWindow as? PalettePanel)?.revealFieldEditorCaret()
+        }
     }
 
     private func bottomBar(

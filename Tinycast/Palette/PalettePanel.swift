@@ -41,6 +41,13 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         fieldEditor?.moveToEndOfDocument(nil)
     }
 
+    func revealFieldEditorCaret() {
+        guard let editor = fieldEditor, !editor.hasMarkedText() else { return }
+        let selection = editor.selectedRange()
+        guard selection.length == 0 else { return }
+        editor.scrollRangeToVisible(selection)
+    }
+
     /// Nil while a selection can still collapse normally, or when the caret is not at an edge.
     private func headerFieldBoundary(for event: NSEvent) -> HeaderFieldBoundary? {
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
