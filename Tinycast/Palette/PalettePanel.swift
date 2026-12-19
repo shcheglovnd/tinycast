@@ -59,7 +59,7 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         clip.scroll(to: NSPoint(x: rightEdge - clip.bounds.width, y: clip.bounds.minY))
     }
 
-    func setLauncherEditorInset(_ width: CGFloat) {
+    func setSearchEditorInset(_ width: CGFloat) {
         if width == 0 || paddedEditor !== fieldEditor {
             paddedEditor?.textContainerInset = originalEditorInset
             paddedEditor = nil
@@ -92,7 +92,7 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         // A transport's button is a first responder like any other; the search field outranks it.
         if let view = responder as? NSView, view.refusesKeyboardFocus { return false }
-        if responder !== firstResponder { setLauncherEditorInset(0) }
+        if responder !== firstResponder { setSearchEditorInset(0) }
         guard super.makeFirstResponder(responder) else { return false }
         fieldEditor?.insertionPointColor = Self.caretColor
         trackComposition()

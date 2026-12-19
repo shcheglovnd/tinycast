@@ -828,7 +828,7 @@ struct RootPaletteView: View {
                     .windowDraggable(settings.paletteDraggable, onBegan: beginDrag, onEnded: endDrag)
             }
             // slot + xl equals a row's icon + lg, so the query starts where the row titles do.
-            headerGutter(width: metrics.spacing.xl - launcherEditorInset)
+            headerGutter(width: metrics.spacing.xl - searchEditorInset)
             // One structural position: a field inside a branch loses first responder when it flips.
             headerField
                 .simultaneousGesture(TapGesture().onEnded { resetCompactSelection() })
@@ -931,7 +931,9 @@ struct RootPaletteView: View {
     }
 
     private var hidesSearchField: Bool { !isCollapsed && screen.hidesSearchField }
-    private var launcherEditorInset: CGFloat { vm.mode == .launcher ? metrics.spacing.sm : 0 }
+    private var searchEditorInset: CGFloat {
+        vm.mode == .launcher || vm.mode == .ai ? metrics.spacing.sm : 0
+    }
 
     /// The field, kept mounted and hidden rather than swapped: a branch would tear its editor down.
     private var headerField: some View {
@@ -962,11 +964,11 @@ struct RootPaletteView: View {
         let font = metrics.typography.searchFieldNSFont
         let text = vm.query.isEmpty ? searchPrompt : vm.query
         let typed = (text as NSString).size(withAttributes: [.font: font]).width
-        let chrome = metrics.size.headerIconSlot + metrics.spacing.md * 3 + metrics.spacing.xl
+        let chrome = metrics.size.headerIconSlot + metrics.spacing.md * 3 + metrics.spacing.xl - searchEditorInset
         let room = metrics.size.panelWidth - accessory.width - chrome
         // +3pt so the caret sits after the last glyph rather than on top of it.
         return min(
-            max(typed + metrics.scaled(3), metrics.scaled(18)),
+            max(typed + 2 * searchEditorInset + metrics.scaled(3), metrics.scaled(18)),
             max(room, metrics.size.searchFieldMinWidth))
     }
 
@@ -996,7 +998,7 @@ struct RootPaletteView: View {
                         .font(metrics.typography.searchField)
                         .foregroundStyle(Theme.Colors.textTertiary)
                         .lineLimit(1)
-                        .padding(.leading, launcherEditorInset)
+                        .padding(.leading, searchEditorInset)
                         // Never a click target: tapping the placeholder must still land the caret.
                         .allowsHitTesting(false)
                 }
@@ -1029,7 +1031,7 @@ struct RootPaletteView: View {
         Task { @MainActor in
             guard let panel = hostWindow as? PalettePanel else { return }
             let editingSearch = searchFocused && argumentFocused == nil && !hidesSearchField && !menuOpen
-            panel.setLauncherEditorInset(editingSearch ? launcherEditorInset : 0)
+            panel.setSearchEditorInset(editingSearch ? searchEditorInset : 0)
             if editingSearch { panel.revealFieldEditorCaret() }
         }
     }
