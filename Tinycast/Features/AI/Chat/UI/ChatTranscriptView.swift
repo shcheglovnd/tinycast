@@ -298,6 +298,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
             let references = references
             let segments = message.segments
             VStack(alignment: .leading, spacing: metrics.spacing.lg) {
+                if message.searches.isEmpty { geminiSearchSuggestions }
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, segment in
                     Group {
                         switch segment {
@@ -311,6 +312,9 @@ private struct ChatMessageView: View, @MainActor Equatable {
                                     ? max(blocks.count - 1, 0) : nil)
                         case .search(let search):
                             ChatSearchRow(search: search)
+                            if search.sequence == message.searches.first?.sequence {
+                                geminiSearchSuggestions
+                            }
                         case .tools(let uses):
                             ChatToolRun(uses: uses)
                         case .reasoning(let block):
@@ -324,15 +328,18 @@ private struct ChatMessageView: View, @MainActor Equatable {
                 if let onChoose, !parts.choices.isEmpty {
                     ChatSuggestionChips(choices: parts.choices, onChoose: onChoose)
                 }
-                if let grounding = message.geminiGrounding, !grounding.suggestions.isEmpty {
-                    GeminiSearchSuggestionsView(suggestions: grounding.suggestions)
-                }
                 if !references.isEmpty { ChatSourcesView(references: references) }
             }
             .environment(\.chatCitations, ChatReferences.numbers(for: references))
         } else {
             Text(highlight?.attributed(message.text, leaf: [0]) ?? AttributedString(message.text))
                 .findAnchor(highlight, leaf: [0])
+        }
+    }
+
+    @ViewBuilder private var geminiSearchSuggestions: some View {
+        if let grounding = message.geminiGrounding, !grounding.suggestions.isEmpty {
+            GeminiSearchSuggestionsView(suggestions: grounding.suggestions)
         }
     }
 }

@@ -253,7 +253,7 @@ you turn it on.
 
 Web search is available through supported providers, including **Codex**, **OpenRouter**, and
 **Google Gemini** on Google's own endpoint. When Gemini searches, the chat shows Google's search
-suggestions in one scrollable row below the answer and adds the source list at the end. Models using the
+suggestions in one scrollable row above the answer and adds the source list at the end. Models using the
 older search endpoint may show the answer all at once. A turn addressed to an `@server` uses
 that tool server.
 
