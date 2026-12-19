@@ -48,6 +48,15 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         let selection = editor.selectedRange()
         guard selection.length == 0 else { return }
         editor.scrollRangeToVisible(selection)
+
+        guard paddedEditor === editor, let clip = editor.superview as? NSClipView else { return }
+        let caret = editor.firstRect(forCharacterRange: selection, actualRange: nil)
+        guard caret.height > 0 else { return }
+        // AppKit scrolls the zero-width insertion position into view before drawing the caret.
+        let margin = editor.textContainerInset.width - originalEditorInset.width
+        let rightEdge = clip.convert(convertFromScreen(caret), from: nil).maxX + margin
+        guard rightEdge > clip.bounds.maxX else { return }
+        clip.scroll(to: NSPoint(x: rightEdge - clip.bounds.width, y: clip.bounds.minY))
     }
 
     func setLauncherEditorInset(_ width: CGFloat) {
