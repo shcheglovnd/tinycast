@@ -1015,9 +1015,10 @@ where it paused.
 
 On Google's own Gemini endpoint, the search toggle routes unscoped turns to the Interactions API
 with `google_search`, `stream: true`, `store: false`, and the saved key in the
-`x-goog-api-key` header. The transcript shows the returned search suggestions while the answer
-streams and adds the source list when the reply finishes. The suggestions use isolated web views
-with scripts and automatic remote loads disabled. Explicit Gemini 2.5 thinking budgets use
+`x-goog-api-key` header. The transcript shows the returned search suggestions in a single
+horizontally scrollable row below the streaming answer and adds the source list when the reply
+finishes. The original suggestion markup uses one isolated web view with scripts and automatic
+remote loads disabled. Explicit Gemini 2.5 thinking budgets use
 `streamGenerateContent`, which also handles models the Interactions endpoint returns as not found.
 An explicit `@server` uses the OpenAI-compatible tool route.
 Grounded answer text stays in local chat history for up to 730 days. Sources and suggestions stay

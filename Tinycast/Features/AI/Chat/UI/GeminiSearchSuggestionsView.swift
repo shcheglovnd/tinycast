@@ -3,15 +3,15 @@ import SwiftUI
 import WebKit
 
 struct GeminiSearchSuggestionsView: View {
-    let html: String
+    let suggestions: [String]
 
     var body: some View {
-        Widget(html: html)
+        Widget(suggestions: suggestions)
             .frame(height: 64)
     }
 
     private struct Widget: NSViewRepresentable {
-        let html: String
+        let suggestions: [String]
 
         func makeCoordinator() -> NavigationPolicy { NavigationPolicy() }
 
@@ -26,14 +26,22 @@ struct GeminiSearchSuggestionsView: View {
         }
 
         func updateNSView(_ webView: WKWebView, context: Context) {
-            guard context.coordinator.currentHTML != html else { return }
-            context.coordinator.currentHTML = html
+            guard context.coordinator.suggestions != suggestions else { return }
+            context.coordinator.suggestions = suggestions
+            let groups = suggestions.map {
+                "<div><template shadowrootmode=\"closed\">\($0)</template></div>"
+            }.joined()
             let document = """
                 <!doctype html><html><head><meta charset="utf-8">
                 <meta name="color-scheme" content="light dark">
                 <meta http-equiv="Content-Security-Policy"
                     content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-                <style>body { margin: 0; }</style></head><body>\(html)</body></html>
+                <style>
+                    body { margin: 0; }
+                    main { display: flex; align-items: start; gap: 8px; width: max-content; min-width: 100%; }
+                    main > div { flex: none; }
+                    main > div:only-child { flex-grow: 1; }
+                </style></head><body><main>\(groups)</main></body></html>
                 """
             webView.loadHTMLString(document, baseURL: nil)
         }
@@ -41,7 +49,7 @@ struct GeminiSearchSuggestionsView: View {
 
     @MainActor
     private final class NavigationPolicy: NSObject, WKNavigationDelegate {
-        var currentHTML: String?
+        var suggestions: [String] = []
 
         func webView(
             _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
