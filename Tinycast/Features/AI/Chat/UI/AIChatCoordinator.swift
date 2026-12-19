@@ -330,10 +330,12 @@ final class AIChatCoordinator {
         guard settings.aiEnabled else { return false }
         do {
             let address = MCPComposerAddress.parse(input, slugs: core.mcpCoordinator.slugs)
+            let search = webSearch(for: chat, scopedTo: address.slug)
             let sent = chat.send(
                 address.rest, using: try provider(for: chat, scopedTo: address.slug),
-                model: model(for: chat), webSearch: webSearch(for: chat),
-                instructions: instructions(for: chat), contextBudget: contextBudget(for: chat),
+                model: model(for: chat), webSearch: search,
+                instructions: instructions(for: chat, webSearch: search),
+                contextBudget: contextBudget(for: chat),
                 toolScope: address.slug)
             // Named while the answer streams, so the sidebar has a title before the reply ends.
             if sent { nameIfNeeded(chat) }
@@ -349,37 +351,49 @@ final class AIChatCoordinator {
         guard settings.aiEnabled else { return }
         let scope = chat.session.messages.last { $0.role == .user }?.toolScope
         do {
+            let search = webSearch(for: chat, scopedTo: scope)
             chat.regenerate(
                 using: try provider(for: chat, scopedTo: scope),
-                model: model(for: chat), webSearch: webSearch(for: chat),
-                instructions: instructions(for: chat), contextBudget: contextBudget(for: chat))
+                model: model(for: chat), webSearch: search,
+                instructions: instructions(for: chat, webSearch: search),
+                contextBudget: contextBudget(for: chat))
         } catch {
             chat.report(error.localizedDescription)
         }
     }
 
-    private func webSearch(for chat: AIChatState) -> Bool {
-        core.aiSettings.webSearchEnabled && capabilities(for: chat).webSearch
+    private func webSearch(for chat: AIChatState, scopedTo slug: String? = nil) -> Bool {
+        guard core.aiSettings.webSearchEnabled, capabilities(for: chat).webSearch else { return false }
+        return slug == nil || !usesGemini(for: chat)
     }
 
-    private func instructions(for chat: AIChatState) -> String? {
+    private func usesGemini(for chat: AIChatState) -> Bool {
+        guard case .api(let connection, _, _) = model(for: chat) else { return false }
+        return core.aiSettings.connection(id: connection)?.provider == .gemini
+    }
+
+    private func instructions(for chat: AIChatState, webSearch: Bool) -> String? {
+        let offersChoices = core.aiSettings.choicesEnabled && !(usesGemini(for: chat) && webSearch)
         guard let preset = chat.session.preset else {
             return AIInstructions.compose(
                 userPrompt: core.aiSettings.systemPrompt,
                 isEnabled: core.aiSettings.systemPromptEnabled,
-                offersChoices: core.aiSettings.choicesEnabled,
+                offersChoices: offersChoices,
                 model: model(for: chat))
         }
         return AIInstructions.compose(
             presetInstructions: preset.instructions,
             preambleEnabled: core.aiSettings.systemPromptEnabled,
-            offersChoices: core.aiSettings.choicesEnabled,
+            offersChoices: offersChoices,
             model: model(for: chat))
     }
 
     private func provider(for chat: AIChatState, scopedTo slug: String?) throws -> any AIProvider {
         if model(for: chat)?.runsItsOwnTools == true {
             return try provider(for: chat, toolServers: toolServers(for: chat, scopedTo: slug))
+        }
+        if usesGemini(for: chat), webSearch(for: chat, scopedTo: slug) {
+            return try provider(for: chat)
         }
         let tools = capabilities(for: chat).tools ? tools(for: chat, scopedTo: slug) : []
         guard !tools.isEmpty else { return try provider(for: chat) }
@@ -629,8 +643,10 @@ final class AIChatCoordinator {
 
     /// The chat's own model while it is still reachable; otherwise the default a new chat takes.
     func model(for chat: AIChatState) -> AIModelSelection? {
-        if let own = chat.session.model, isReachable(own) { return own }
-        return core.aiSettings.defaultModel
+        if let own = chat.session.model, isReachable(own) {
+            return core.aiSettings.resolvingGeminiEffort(in: own)
+        }
+        return core.aiSettings.resolvingGeminiEffort(in: core.aiSettings.defaultModel)
     }
 
     /// A route removed in Settings falls back to the default rather than failing the chat.

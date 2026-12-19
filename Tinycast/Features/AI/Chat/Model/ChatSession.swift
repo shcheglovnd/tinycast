@@ -31,7 +31,8 @@ struct ChatSession: Equatable, Sendable {
     }
 
     var preview: String {
-        guard let text = messages.last(where: { !$0.text.isEmpty })?.text else { return "" }
+        guard let text = messages.last(where: { !$0.text.isEmpty && !$0.isGeminiGrounded })?.text
+        else { return "" }
         return Self.summary(text, limit: 120)
     }
 
@@ -43,19 +44,24 @@ struct ChatSession: Equatable, Sendable {
 
     /// `textBudget` is the route's, not the chat's: on-device windows hold far less than a cloud.
     func requestMessages(textBudget: Int = Self.defaultTextBudget) -> [AIMessage] {
-        Self.boundedContext(
-            historyMessages.map { message in
-                AIMessage(
-                    role: message.role == .user ? .user : .assistant,
-                    text: message.text, images: message.images, documents: message.documents)
-            }, textBudget: textBudget)
+        Self.boundedContext(historyMessages, textBudget: textBudget)
     }
 
     static let defaultTextBudget = 100_000
 
-    /// The turns a request may carry as history: a failed or unfinished reply never goes out.
-    var historyMessages: [ChatMessage] {
-        messages.filter { $0.role == .user || $0.state == .complete }
+    var historyMessages: [AIMessage] {
+        messages.compactMap { message in
+            guard message.role == .user || message.state == .complete else { return nil }
+            // Omitting the reply entirely makes the old question look unanswered on a later turn.
+            if message.role == .assistant, message.isGeminiGrounded {
+                return AIMessage(
+                    role: .assistant,
+                    text: "I answered the preceding question using Google Search. The answer text is unavailable here.")
+            }
+            return AIMessage(
+                role: message.role == .user ? .user : .assistant,
+                text: message.text, images: message.images, documents: message.documents)
+        }
     }
 
     /// Counted in the budget's own unit; past `textBudget` the oldest turns stop going out.
@@ -72,7 +78,7 @@ struct ChatSession: Equatable, Sendable {
         var remaining = textBudget
         let tail = history[(newest + 1)...]
         remaining -= tail.reduce(0) { $0 + $1.text.utf8.count }
-        var head: [ChatMessage.Role] = []
+        var head: [AIMessage.Role] = []
         for message in history[..<newest].reversed() {
             remaining -= message.text.utf8.count
             guard remaining >= 0 else { break }
@@ -135,7 +141,9 @@ struct ChatSession: Equatable, Sendable {
     func markdownTranscript(title: String) -> String {
         var parts = ["# \(title)"]
         for message in messages
-        where !message.text.isEmpty || !message.documents.isEmpty || !message.images.isEmpty {
+        where !message.isGeminiGrounded
+            && (!message.text.isEmpty || !message.documents.isEmpty || !message.images.isEmpty)
+        {
             let speaker = message.role == .user ? String(localized: "You") : String(localized: "AI")
             var turn = "**\(speaker)**"
             let names =

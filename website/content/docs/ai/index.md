@@ -238,6 +238,11 @@ gateways that follow DeepSeek's API. Except on OpenRouter, each model in the con
 has a **Reasoning levels** menu. Check the levels the gateway accepts (**Minimal**, **Low**,
 **Medium**, **High**) and they appear in the reasoning effort menu too.
 
+For models on Google's official Gemini endpoint, use each model's **Reasoning levels** menu to
+enable the choices you want in chat, including **Auto** and **Extra high**. **Default** stays
+selected until you pick a different effort. Both **Default** and **Auto** leave the effort up
+to Google. Check that the model supports an explicit level before enabling it.
+
 If a provider refuses a request, the reply shows the error with the provider's own message. Your key
 and header values are hidden from it.
 
@@ -246,8 +251,16 @@ and header values are hidden from it.
 **Settings → AI → Web search** is off by default. Your prompts are only sent to a search engine after
 you turn it on.
 
-It works with **Codex** and with **OpenRouter** models. Searches appear inline in the reply with the
-query that was used, and sources are linked by name.
+Web search is available through supported providers, including **Codex**, **OpenRouter**, and
+**Google Gemini** on Google's own endpoint. When Gemini searches, the chat shows Google's search
+suggestions in one scrollable row above the answer and adds the source list at the end. Models using the
+older search endpoint may show the answer all at once. A turn addressed to an `@server` uses
+that tool server.
+
+Google can retain grounded prompts, context, and output for 30 days. Tinycast keeps the answer text
+in local chat history for up to 730 days. The live reply holds the sources and search suggestions.
+Grounded answer text stays out of iCloud sync, transcript exports, and later prompts.
+[Google Gemini API Terms](https://ai.google.dev/gemini-api/terms#grounding-with-google-search)
 
 In the AI Chat window, **+ → Web Search** turns the same setting on and off. While it's on, a
 **Search** button sits next to **+**. Click it to turn web search off.

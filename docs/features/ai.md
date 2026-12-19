@@ -371,7 +371,7 @@ as `.codex`, so an existing selection survives the rename.
 | Cursor             | installed `agent -p --mode ask`                    | user's Cursor login                                       |
 | OpenAI API         | OpenAI Responses                                   | `https://api.openai.com/v1`                               |
 | Anthropic Claude   | Anthropic Messages                                 | `https://api.anthropic.com`                               |
-| Google Gemini      | Gemini's OpenAI-compatible API                     | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Google Gemini      | Gemini native grounding or the OpenAI-compatible API | `https://generativelanguage.googleapis.com/v1beta/openai` |
 | OpenRouter         | OpenAI-compatible                                  | `https://openrouter.ai/api/v1`                            |
 | OpenAI Compatible  | OpenAI-compatible                                  | user-editable                                             |
 
@@ -426,16 +426,19 @@ the reader declares per model in the connection editor, kept after `Default`; Op
 at any URL because its catalog already names each model's levels. `declarableLevels` is the ladder
 each destination defines, so no vendor is sent a field it does not: a gateway takes `minimal` through
 `max` with its `None` always appended; OpenAI takes `minimal` through `max` plus its own `none`;
-Gemini `minimal` through `high` plus `none`; Anthropic `low` through `max` and no `None`. Anthropic's
+Gemini `minimal` through `xhigh` plus `none`; Anthropic `low` through `max` and no `None`. Anthropic's
 `/v1/models` names each model's supported efforts under `capabilities.effort`, so adding a model
 from its catalog, or opening the editor on one saved earlier (`adoptCatalog`), pre-ticks them; OpenAI's
-and Gemini's catalogs do not, so their levels are never inferred. The same answer states each model's
-`max_tokens`, kept in `AIConnection.outputLimits` and sent as the Anthropic body's `max_tokens`, so a
+and Gemini's catalogs do not. For an official Gemini connection, users enable the explicit levels
+they want in the connection editor for each model, including **Auto** and **Extra high**.
+**Default** stays the initial choice. Google may reject an explicit level that a model does not support.
+Anthropic's catalog also states each model's `max_tokens`, kept in `AIConnection.outputLimits` and sent as the Anthropic body's `max_tokens`, so a
 thinking model is never cut off by a cap below its own; a model whose ceiling was never read gets
 `AIRequest.defaultMaxOutputTokens` (32,000, the highest every Claude model accepts). `max_tokens`
 does not count against Anthropic's output rate limit, so the ceiling costs nothing unused. A picked level is sent as Responses' `reasoning.effort`, Chat Completions'
-`reasoning_effort` or Anthropic's `output_config.effort`; `Default` sends nothing, so the model keeps
-the provider's own default. Levels and output limits are dropped whenever the base URL or provider
+`reasoning_effort`, Anthropic's `output_config.effort`, or Gemini's `thinking_level` on grounded
+Interactions turns. Explicit Gemini 2.5 budgets use `thinkingConfig` on `streamGenerateContent`.
+Auto and Default leave the effort unset. Levels and output limits are dropped whenever the base URL or provider
 changes, because they describe one destination. A chat and a Quick Action keep their own effort, so
 `AIProviderFactory` sends only one the model still offers (`offeredEffort`): an unticked level, or one
 left behind by a changed provider, is dropped rather than sent. The choice rides in
@@ -750,8 +753,9 @@ window, and every chat action either surface sends) is the nineteenth feature co
   long equation shrinks to fit rather than running off the edge.
 - Return sends, ⇧↩ breaks the line, and a Japanese IME's Return confirms its text without sending.
 - Drop a PDF on the pane with a text-only model selected: the HUD refuses it, as a paste would.
-- A long reply streams with the transcript pinned to its end, through a growing composer, a window
-  resize and the chips arriving; scrolling up stops it at once, and Jump to Latest resumes it.
+- A long reply follows the end through a growing composer, window resizes, and incoming chips.
+  Scrolling away, even a short distance, keeps the reader in place while the reply grows.
+  Jump to Latest resumes following the reply.
 - A reasoning fold ends on its last line of text, with no empty stretch under it, in both surfaces.
 - Suggested replies are leading-aligned glass capsules, and wrapped rows start at the same edge.
   Source chips under a cited reply match them, the number first in its own disc.
@@ -994,7 +998,7 @@ transport code at all.
 | Cursor command      | never                                                                                    | never                                                                                           | never                                                                                   | the global config still loads; ask mode and withheld approval refuse the call                                                                              |
 | OpenRouter          | `plugins: [{id: "web"}]` (OpenRouter's own layer, any model)                             | `image_url` part, only for models whose catalog lists the `image` modality                      | never yet: its catalog publishes a `file` modality Tinycast does not read               | `tools` + `role: "tool"` turns                                                                                                                             |
 | OpenAI              | the hosted `web_search` tool on the Responses route, never on a gateway                  | `image_url` part, assumed supported                                                             | `file` part with `filename` and a `file_data` data URL                                  | `tools` + `role: "tool"` turns                                                                                                                             |
-| Gemini / compatible | not offered                                                                              | `image_url` part, assumed supported                                                             | never: a gateway that has not implemented the part bills the upload before rejecting it | `tools` + `role: "tool"` turns; a call's `extra_content.google.thought_signature` goes back unchanged, or Gemini 3 rejects the next turn                   |
+| Gemini / compatible | native Google Search on the official Gemini endpoint only                                                                              | `image_url` part, assumed supported                                                             | never: a gateway that has not implemented the part bills the upload before rejecting it | `tools` + `role: "tool"` turns; a call's `extra_content.google.thought_signature` goes back unchanged, or Gemini 3 rejects the next turn                   |
 | Anthropic           | the `web_search_20250305` server tool, five searches a turn, at `api.anthropic.com` only | base64 `image` block                                                                            | base64 `document` block, ahead of the text block                                        | `tools` + `tool_use` / `tool_result` blocks                                                                                                                |
 
 A search is part of the reply, not a status: `item/started` for a `webSearch` item appends a
@@ -1007,8 +1011,22 @@ to the stream, so it shows none. OpenAI's `web_search_call` items and Anthropic'
 / `web_search_tool_result` blocks map to the same start and finish. Both APIs report citations
 beside the text (`url_citation` annotations and `citations_delta`), so `AICitationLinker` inlines
 each as a host-labelled Markdown link after the span it cites, unless the reply already links that
-page, which is what `ChatReferences` reads as a source. Gemini's OpenAI-compatible endpoint has no
-search parameter, so it offers none. An Anthropic `pause_turn` ends the reply where it paused.
+page, which is what `ChatReferences` reads as a source. An Anthropic `pause_turn` ends the reply
+where it paused.
+
+On Google's own Gemini endpoint, the search toggle routes unscoped turns to the Interactions API
+with `google_search`, `stream: true`, `store: false`, and the saved key in the
+`x-goog-api-key` header. When Gemini skips search, the final output step streams directly.
+The transcript shows the returned search suggestions in a single
+horizontally scrollable row under the search status and above the answer. The source list appears when
+the reply finishes. The original suggestion markup uses one isolated web view with scripts and automatic
+remote loads disabled. Explicit Gemini 2.5 thinking budgets use
+`streamGenerateContent`, which also handles models the Interactions endpoint returns as not found.
+An explicit `@server` uses the OpenAI-compatible tool route.
+Grounded answer text stays in local chat history for up to 730 days. Sources and suggestions stay
+with the live reply. Grounded replies are excluded from iCloud, exported transcripts, model context,
+and generated chat titles. In model context a completed grounded reply becomes an acknowledgement
+that its question was answered, so the next request keeps the earlier topic without reusing the result.
 The web-search instructions ask for citations linked by the publication's name; the model
 otherwise labels them "Read more".
 

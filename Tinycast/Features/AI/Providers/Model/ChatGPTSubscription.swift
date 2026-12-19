@@ -54,6 +54,7 @@ enum ChatGPTSubscription {
         var title: String {
             switch id {
             case "default": return String(localized: "Default")
+            case "auto": return String(localized: "Auto")
             case "none": return String(localized: "None")
             case "minimal": return String(localized: "Minimal")
             case "low": return String(localized: "reasoning-effort-low", defaultValue: "Low")

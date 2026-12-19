@@ -22,6 +22,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     let documents: [AIDocument]
     /// Web searches the reply made, in order; each sits in the text where it happened.
     var searches: [ChatSearch]
+    var geminiGrounding: GeminiGrounding?
+    var isGeminiGrounded: Bool
     /// Tools the reply called, pinned the same way; the calls themselves never enter the context.
     var toolUses: [ChatToolUse]
     /// What the model shared of its thinking, a block per stretch of it, each where it happened.
@@ -36,7 +38,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         sentAt: Date = Date(), images: [AIImage] = [], documents: [AIDocument] = [],
         searches: [ChatSearch] = [],
         toolUses: [ChatToolUse] = [], reasoning: [ChatReasoning] = [], usage: AIUsage? = nil,
-        toolScope: String? = nil
+        toolScope: String? = nil, geminiGrounding: GeminiGrounding? = nil, isGeminiGrounded: Bool = false
     ) {
         self.id = id
         self.role = role
@@ -46,6 +48,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         self.images = images
         self.documents = documents
         self.searches = searches
+        self.geminiGrounding = geminiGrounding
+        self.isGeminiGrounded = isGeminiGrounded || geminiGrounding != nil
         self.toolUses = toolUses
         self.reasoning = reasoning
         self.usage = usage

@@ -25,23 +25,22 @@ struct ChatTranscriptView: View {
     /// Answers with one of the last reply's choices; nil leaves them unshown.
     var onChoose: ((String) -> Void)?
     var find: ChatFindHighlight?
-    /// Cleared when the reader scrolls up, so a streaming reply stops dragging them back down.
+    /// Manual scrolling pauses following until a new turn or Jump to Latest.
     @State private var followsTail = true
 
-    /// Below this a backward move is momentum settling, not the reader asking for the wheel.
+    /// Filter subpoint movement when AppKit moves the offset without a scroll phase.
     private static let deliberateScroll: CGFloat = 2
 
-    /// Where the reader sits and whether that is the end; a growing reply moves the end on its own.
     private struct ScrollMark: Equatable {
         var offset: CGFloat
-        var container: CGFloat
-        var atEnd: Bool
+        var contentHeight: CGFloat
+        var viewportHeight: CGFloat
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // Not lazy: every anchored jump and the end test measure an estimated height
+                // Keep every message laid out so anchored jumps have a measured destination.
                 VStack(spacing: metrics.spacing.xl) {
                     ForEach(messages) { message in
                         let isLast = message.id == messages.last?.id
@@ -66,13 +65,13 @@ struct ChatTranscriptView: View {
                     }
                     Color.clear
                         .frame(height: metrics.spacing.xxs)
+                        .padding(
+                            .bottom,
+                            surface == .palette ? metrics.spacing.chatTranscriptBottom : metrics.spacing.xl
+                        )
                         .id("ai-transcript-tail")
                 }
                 .padding(.top, metrics.spacing.xl)
-                .padding(
-                    .bottom,
-                    surface == .palette ? metrics.spacing.chatTranscriptBottom : metrics.spacing.xl
-                )
                 .lineSpacing(metrics.spacing.chatLine)
                 // The gutter sits outside the cap, as the composer's does, so both share a column.
                 .frame(maxWidth: surface == .window ? Theme.Size.aiChatReadingWidth : nil)
@@ -80,30 +79,29 @@ struct ChatTranscriptView: View {
                 .frame(maxWidth: .infinity)
             }
             .modifier(TranscriptScrollChrome(surface: surface))
-            // Reopened chats start at the latest message; other anchor roles fight the reader.
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting || phase == .decelerating { followsTail = false }
+            }
             .onScrollGeometryChange(for: ScrollMark.self) { geometry in
                 ScrollMark(
-                    offset: geometry.contentOffset.y,
-                    container: geometry.containerSize.height,
-                    // The offset rests at `-insetTop`, so the end is that far past offset plus band
-                    atEnd: geometry.contentOffset.y + geometry.containerSize.height
-                        + geometry.contentInsets.top
-                        >= geometry.contentSize.height - metrics.spacing.chatFollowTailSlack)
+                    offset: max(0, geometry.contentOffset.y + geometry.contentInsets.top),
+                    contentHeight: geometry.contentSize.height,
+                    viewportHeight: geometry.containerSize.height)
             } action: { old, new in
-                // The offset is the only signal every device gives; the end wins, tested first
-                if new.atEnd {
-                    followsTail = true
-                } else if new.container != old.container || new.offset >= old.offset {
-                    // A scroll asked inside this geometry pass is lost, so the re-pin waits a turn
-                    if followsTail { Task { follow(proxy, always: false) } }
-                } else if new.offset < old.offset - Self.deliberateScroll {
-                    followsTail = false
+                if new.contentHeight == old.contentHeight, new.viewportHeight == old.viewportHeight {
+                    if new.offset < old.offset - Self.deliberateScroll { followsTail = false }
+                } else if followsTail {
+                    // Scroll after layout and let any intervening user scroll cancel the jump.
+                    Task { @MainActor in
+                        guard followsTail else { return }
+                        proxy.scrollTo("ai-transcript-tail", anchor: .bottom)
+                    }
                 }
             }
-            .onChange(of: messages.count) {
+            .onChange(of: messages.last?.id) {
                 followsTail = true
-                follow(proxy, always: true)
+                proxy.scrollTo("ai-transcript-tail", anchor: .bottom)
             }
             .onChange(of: find?.current) { _, current in
                 guard current != nil else { return }
@@ -115,16 +113,15 @@ struct ChatTranscriptView: View {
                     }
                 }
             }
-            .onChange(of: messages) { follow(proxy, always: false) }
-            .onChange(of: usage) { follow(proxy, always: false) }
             .overlay(alignment: .bottom) {
                 ResumeFollowingButton {
                     followsTail = true
-                    follow(proxy, always: true)
+                    proxy.scrollTo("ai-transcript-tail", anchor: .bottom)
                 }
                 .padding(.bottom, metrics.spacing.lg)
                 .opacity(followsTail ? 0 : 1)
                 .allowsHitTesting(!followsTail)
+                .accessibilityHidden(followsTail)
                 .animation(.easeOut(duration: Theme.Duration.chatFooter), value: followsTail)
             }
         }
@@ -134,12 +131,6 @@ struct ChatTranscriptView: View {
         guard let find, find.matches.contains(id) else { return nil }
         return ChatTextHighlight(
             query: find.query, current: find.current?.messageID == id ? find.current : nil)
-    }
-
-    /// A sent message always comes into view; a growing reply only while the reader is at the end.
-    private func follow(_ proxy: ScrollViewProxy, always: Bool) {
-        guard always || followsTail else { return }
-        proxy.scrollTo("ai-transcript-tail", anchor: .bottom)
     }
 }
 
@@ -197,7 +188,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
     /// Read only once the reply is done: a link half-streamed is not a source yet.
     private var references: [ChatReference] {
         guard message.role == .assistant, message.state != .streaming else { return [] }
-        return ChatReferences.extract(from: parts.text)
+        return message.geminiGrounding?.sources ?? ChatReferences.extract(from: parts.text)
     }
 
     /// The palette aligns a reply with its header's chevron; the window, with the composer's edge.
@@ -298,6 +289,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
             let references = references
             let segments = message.segments
             VStack(alignment: .leading, spacing: metrics.spacing.lg) {
+                if message.searches.isEmpty { geminiSearchSuggestions }
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, segment in
                     Group {
                         switch segment {
@@ -311,6 +303,9 @@ private struct ChatMessageView: View, @MainActor Equatable {
                                     ? max(blocks.count - 1, 0) : nil)
                         case .search(let search):
                             ChatSearchRow(search: search)
+                            if search.sequence == message.searches.first?.sequence {
+                                geminiSearchSuggestions
+                            }
                         case .tools(let uses):
                             ChatToolRun(uses: uses)
                         case .reasoning(let block):
@@ -330,6 +325,12 @@ private struct ChatMessageView: View, @MainActor Equatable {
         } else {
             Text(highlight?.attributed(message.text, leaf: [0]) ?? AttributedString(message.text))
                 .findAnchor(highlight, leaf: [0])
+        }
+    }
+
+    @ViewBuilder private var geminiSearchSuggestions: some View {
+        if let grounding = message.geminiGrounding, !grounding.suggestions.isEmpty {
+            GeminiSearchSuggestionsView(suggestions: grounding.suggestions)
         }
     }
 }

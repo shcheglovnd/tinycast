@@ -90,6 +90,8 @@ struct AIStreamDecoder: Sendable {
     private var parser = SSEParser()
     private var thinkTags = AIThinkTagDecoder()
     private var responses: AIResponsesDecoder
+    private var gemini = GeminiGroundedStreamDecoder()
+    private var interactions = GeminiInteractionsStreamDecoder()
     private var usage = AIUsage()
     private var partialToolCalls: [Int: PartialToolCall] = [:]
     private var toolCallIndices: [String: Int] = [:]
@@ -127,12 +129,22 @@ struct AIStreamDecoder: Sendable {
     mutating func finish() throws -> [AIStreamEvent] {
         var events = try decode(parser.finish())
         if shape == .openAICompatible, !isTerminal { events += thinkTags.finish() }
+        if shape == .geminiGrounded, !isTerminal {
+            events += try gemini.finish()
+            isTerminal = gemini.isTerminal
+        }
         return events
     }
 
     private mutating func decode(_ payloads: [String]) throws -> [AIStreamEvent] {
         var events: [AIStreamEvent] = []
         for payload in payloads where !isTerminal {
+            if payload == "[DONE]", shape == .geminiInteractions { continue }
+            if payload == "[DONE]", shape == .geminiGrounded {
+                events += try gemini.finish()
+                isTerminal = gemini.isTerminal
+                continue
+            }
             if payload == "[DONE]", shape != .openAIResponses {
                 isTerminal = true
                 if shape == .openAICompatible { events += thinkTags.finish() }
@@ -153,6 +165,11 @@ struct AIStreamDecoder: Sendable {
                 events.append(contentsOf: try decodeOpenAI(payload))
             case .anthropic:
                 events.append(contentsOf: try decodeAnthropic(payload))
+            case .geminiGrounded:
+                events.append(contentsOf: try gemini.decode(payload, secrets: secrets))
+            case .geminiInteractions:
+                events.append(contentsOf: try interactions.decode(payload, secrets: secrets))
+                isTerminal = interactions.isTerminal
             }
         }
         return events

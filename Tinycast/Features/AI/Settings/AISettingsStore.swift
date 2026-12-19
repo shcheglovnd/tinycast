@@ -191,6 +191,14 @@ final class AISettingsStore {
         connections.first { $0.id == id }
     }
 
+    /// A Gemini picker follows the declared levels even when a chat saved a level that is now hidden.
+    func resolvingGeminiEffort(in selection: AIModelSelection?) -> AIModelSelection? {
+        guard let selection, case .api(let id, let model, let effort) = selection,
+            let connection = connection(id: id), connection.usesGeminiAPI
+        else { return selection }
+        return selection.withEffort(connection.reasoningOptions(for: model)?.resolvedEffort(effort))
+    }
+
     func select(_ selection: AIModelSelection) {
         if case .api(let connection, let model, _) = selection {
             guard self.connection(id: connection)?.models.contains(model) == true else { return }

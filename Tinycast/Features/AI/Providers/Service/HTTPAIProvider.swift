@@ -13,12 +13,13 @@ struct HTTPAIProvider: AIProvider {
         AIProviderStream { continuation in
             // Detached on purpose: the byte loop and JSON decoding never touch the main actor.
             let task = Task.detached {
-                let session = Self.makeSession()
+                let preferredShape = configuration.shape(for: request)
+                let session = Self.makeSession(refusesRedirects: preferredShape.usesGoogleKey)
                 defer { session.invalidateAndCancel() }
                 let secrets = [apiKey] + configuration.headers.values
                 do {
-                    let urlRequest = try makeURLRequest(request)
-                    let (bytes, response) = try await session.bytes(for: urlRequest)
+                    let (bytes, response, shape) = try await openStream(
+                        request, shape: preferredShape, session: session)
                     guard let response = response as? HTTPURLResponse else {
                         throw AIProviderError.responseFailed(
                             String(localized: "The provider returned an invalid HTTP response."))
@@ -32,7 +33,7 @@ struct HTTPAIProvider: AIProvider {
                                 retryAfter: response.value(forHTTPHeaderField: "Retry-After"),
                                 secrets: secrets))
                     }
-                    var decoder = AIStreamDecoder(shape: configuration.shape, secrets: secrets)
+                    var decoder = AIStreamDecoder(shape: shape, secrets: secrets)
                     var chunk = Data()
                     chunk.reserveCapacity(2_048)
                     // Per line, not per 2 KB: a short reply must show before the stream closes.
@@ -69,22 +70,39 @@ struct HTTPAIProvider: AIProvider {
         }
     }
 
-    private func makeURLRequest(_ input: AIRequest) throws -> URLRequest {
-        var request = URLRequest(url: configuration.endpointURL)
+    private func openStream(
+        _ input: AIRequest, shape: AIHTTPConfiguration.APIShape, session: URLSession
+    ) async throws -> (URLSession.AsyncBytes, URLResponse, AIHTTPConfiguration.APIShape) {
+        let (bytes, response) = try await session.bytes(for: makeURLRequest(input, shape: shape))
+        if shape == .geminiInteractions, (response as? HTTPURLResponse)?.statusCode == 404 {
+            let (legacyBytes, legacyResponse) = try await session.bytes(
+                for: makeURLRequest(input, shape: .geminiGrounded))
+            return (legacyBytes, legacyResponse, .geminiGrounded)
+        }
+        return (bytes, response, shape)
+    }
+
+    private func makeURLRequest(
+        _ input: AIRequest, shape: AIHTTPConfiguration.APIShape
+    ) throws -> URLRequest {
+        var request = URLRequest(url: configuration.endpointURL(for: shape))
         request.httpMethod = "POST"
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        applyAuthentication(to: &request)
+        applyAuthentication(to: &request, shape: shape)
         for (name, value) in configuration.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.httpBody = try JSONSerialization.data(
-            withJSONObject: AIRequestBody.make(input, configuration: configuration))
+            withJSONObject: AIRequestBody.make(input, configuration: configuration, shape: shape))
         return request
     }
 
     /// Every route's credential and its own identifying headers; the body knows none of this.
-    private func applyAuthentication(to request: inout URLRequest) {
-        switch configuration.shape {
+    private func applyAuthentication(to request: inout URLRequest, shape: AIHTTPConfiguration.APIShape) {
+        switch shape {
+        case .geminiGrounded, .geminiInteractions:
+            if !apiKey.isEmpty { request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key") }
+            request.setValue(Self.googleClientHeader, forHTTPHeaderField: "x-goog-api-client")
         case .openAICompatible, .openAIResponses:
             if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
             if configuration.provider == .gemini {
@@ -103,11 +121,12 @@ struct HTTPAIProvider: AIProvider {
         return "tinycast-oai/\(version)"
     }
 
-    private static func makeSession() -> URLSession {
+    private static func makeSession(refusesRedirects: Bool) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        return URLSession(configuration: configuration)
+        let delegate = refusesRedirects ? GeminiGroundingRedirectPolicy() : nil
+        return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
     /// A refusal's body comes with its headers; the status is never held longer than this for one.
@@ -147,5 +166,14 @@ struct HTTPAIProvider: AIProvider {
             return String(localized: "The provider could not be reached.")
         default: return String(localized: "The network request failed.")
         }
+    }
+}
+
+private final class GeminiGroundingRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    nonisolated func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

@@ -93,6 +93,9 @@ final class ChatHistoryStore {
           duration REAL,
           PRIMARY KEY(message_id, position)
         );
+        CREATE TABLE IF NOT EXISTS gemini_grounded_messages(
+          message_id TEXT PRIMARY KEY NOT NULL REFERENCES messages(id) ON DELETE CASCADE
+        );
         CREATE INDEX IF NOT EXISTS messages_by_conversation
           ON messages(conversation_id, position);
         CREATE INDEX IF NOT EXISTS conversations_by_recency
@@ -100,9 +103,11 @@ final class ChatHistoryStore {
         """
 
     @ObservationIgnored private let databaseURL: URL
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var database: OpaquePointer?
 
-    init(directory: URL) {
+    init(directory: URL, now: @escaping () -> Date = Date.init) {
+        self.now = now
         databaseURL = directory.appendingPathComponent("ai-chats.sqlite3")
     }
 
@@ -112,6 +117,7 @@ final class ChatHistoryStore {
 
     func load() {
         guard ensureDatabase(), let database else { return }
+        expireGroundedReplies(in: database)
         let sql = """
             SELECT c.id, c.title, c.preview, c.created_at, c.updated_at, c.message_count,
               m.custom_title, COALESCE(m.pinned, 0), m.generated_title
@@ -186,9 +192,11 @@ final class ChatHistoryStore {
 
     private static let titleLimit = 120
     private static let interruptedNote = String(localized: "Response interrupted.")
+    private static let groundingRetention: TimeInterval = 730 * 86_400
 
     func session(id: UUID) -> ChatSession? {
         guard ensureDatabase(), let database else { return nil }
+        expireGroundedReplies(in: database)
         let conversationSQL = """
             SELECT created_at, updated_at FROM conversations WHERE id = ? LIMIT 1;
             """
@@ -200,8 +208,9 @@ final class ChatHistoryStore {
         let updatedAt = Date(timeIntervalSince1970: sqlite3_column_double(conversation, 1))
 
         let messageSQL = """
-            SELECT id, role, text, state, sent_at FROM messages
-            WHERE conversation_id = ? ORDER BY position;
+            SELECT m.id, m.role, m.text, m.state, m.sent_at, g.message_id IS NOT NULL
+            FROM messages m LEFT JOIN gemini_grounded_messages g ON g.message_id = m.id
+            WHERE m.conversation_id = ? ORDER BY m.position;
             """
         guard let messagesStatement = prepare(messageSQL, in: database) else { return nil }
         defer { sqlite3_finalize(messagesStatement) }
@@ -236,7 +245,8 @@ final class ChatHistoryStore {
                     searches: searches[messageID] ?? [],
                     toolUses: toolUses[messageID] ?? [],
                     reasoning: reasoning[messageID] ?? [],
-                    usage: meta[messageID]?.usage, toolScope: meta[messageID]?.toolScope))
+                    usage: meta[messageID]?.usage, toolScope: meta[messageID]?.toolScope,
+                    isGeminiGrounded: sqlite3_column_int(messagesStatement, 5) != 0))
         }
         return ChatSession(
             id: id, createdAt: createdAt, updatedAt: updatedAt, messages: messages,
@@ -460,12 +470,14 @@ final class ChatHistoryStore {
             """
         guard let statement = prepare(sql, in: database) else { return false }
         defer { sqlite3_finalize(statement) }
+        let cutoff = now() - Self.groundingRetention
         for (position, message) in session.messages.enumerated().dropFirst(rewriteFrom) {
             bind(message.id.uuidString, to: statement, at: 1)
             bind(session.id.uuidString, to: statement, at: 2)
             sqlite3_bind_int64(statement, 3, Int64(position))
             bind(message.role.rawValue, to: statement, at: 4)
-            bind(message.text, to: statement, at: 5)
+            let expired = message.isGeminiGrounded && message.sentAt <= cutoff
+            bind(expired ? "" : message.text, to: statement, at: 5)
             bind(message.state.rawValue, to: statement, at: 6)
             sqlite3_bind_double(statement, 7, message.sentAt.timeIntervalSince1970)
             guard sqlite3_step(statement) == SQLITE_DONE else { return false }
@@ -477,8 +489,28 @@ final class ChatHistoryStore {
                 && saveSearches(of: $0, in: database)
                 && saveToolUses(of: $0, in: database)
                 && saveReasoning(of: $0, in: database)
-                && saveMeta(of: $0, in: database)
+                && saveMeta(of: $0, in: database) && saveGroundingMarker(of: $0, in: database)
         }
+    }
+
+    private func saveGroundingMarker(of message: ChatMessage, in database: OpaquePointer) -> Bool {
+        guard message.isGeminiGrounded else { return true }
+        let sql = "INSERT INTO gemini_grounded_messages(message_id) VALUES(?);"
+        guard let statement = prepare(sql, in: database) else { return false }
+        defer { sqlite3_finalize(statement) }
+        bind(message.id.uuidString, to: statement, at: 1)
+        return sqlite3_step(statement) == SQLITE_DONE
+    }
+
+    private func expireGroundedReplies(in database: OpaquePointer) {
+        let sql = """
+            UPDATE messages SET text = '' WHERE text != '' AND sent_at <= ?
+            AND id IN (SELECT message_id FROM gemini_grounded_messages);
+            """
+        guard let statement = prepare(sql, in: database) else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_double(statement, 1, now().timeIntervalSince1970 - Self.groundingRetention)
+        sqlite3_step(statement)
     }
 
     private func storedMessageCount(of id: UUID, in database: OpaquePointer) -> Int {
