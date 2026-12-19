@@ -354,6 +354,7 @@ struct RootPaletteView: View {
                     WindowReader {
                         hostWindow = $0
                         installHeaderArrowHandler(in: $0)
+                        revealSearchCaretAfterLayout()
                     }
                 )
                 // The window's frame is the size source, so the glass and clip stay matched.
@@ -447,6 +448,7 @@ struct RootPaletteView: View {
                 resetCompactSelection()
                 searchFocused = !screen.hidesSearchField
             }
+            .onChange(of: searchFocused) { revealSearchCaretAfterLayout() }
             .onChange(of: vm.isVisible) { resetCompactSelection() }
             .onChange(of: vm.isComposing) {
                 if vm.isComposing { resetCompactSelection() }
@@ -476,6 +478,7 @@ struct RootPaletteView: View {
                 fileSearch.search(vm.query, filter: vm.fileSearchFilter)
             }
             .onChange(of: vm.mode) {
+                revealSearchCaretAfterLayout()
                 vm.clipboardFilter = .all
                 vm.fileSearchFilter = .all
                 vm.emojiCategoryFilter = .all
@@ -825,7 +828,7 @@ struct RootPaletteView: View {
                     .windowDraggable(settings.paletteDraggable, onBegan: beginDrag, onEnded: endDrag)
             }
             // slot + xl equals a row's icon + lg, so the query starts where the row titles do.
-            headerGutter(width: metrics.spacing.xl)
+            headerGutter(width: metrics.spacing.xl - launcherEditorInset)
             // One structural position: a field inside a branch loses first responder when it flips.
             headerField
                 .simultaneousGesture(TapGesture().onEnded { resetCompactSelection() })
@@ -928,6 +931,7 @@ struct RootPaletteView: View {
     }
 
     private var hidesSearchField: Bool { !isCollapsed && screen.hidesSearchField }
+    private var launcherEditorInset: CGFloat { vm.mode == .launcher ? metrics.spacing.sm : 0 }
 
     /// The field, kept mounted and hidden rather than swapped: a branch would tear its editor down.
     private var headerField: some View {
@@ -992,6 +996,7 @@ struct RootPaletteView: View {
                         .font(metrics.typography.searchField)
                         .foregroundStyle(Theme.Colors.textTertiary)
                         .lineLimit(1)
+                        .padding(.leading, launcherEditorInset)
                         // Never a click target: tapping the placeholder must still land the caret.
                         .allowsHitTesting(false)
                 }
@@ -1022,8 +1027,10 @@ struct RootPaletteView: View {
 
     private func revealSearchCaretAfterLayout() {
         Task { @MainActor in
-            guard searchFocused, argumentFocused == nil, !hidesSearchField, !menuOpen else { return }
-            (hostWindow as? PalettePanel)?.revealFieldEditorCaret()
+            guard let panel = hostWindow as? PalettePanel else { return }
+            let editingSearch = searchFocused && argumentFocused == nil && !hidesSearchField && !menuOpen
+            panel.setLauncherEditorInset(editingSearch ? launcherEditorInset : 0)
+            if editingSearch { panel.revealFieldEditorCaret() }
         }
     }
 

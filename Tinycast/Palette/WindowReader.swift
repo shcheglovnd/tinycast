@@ -4,12 +4,26 @@ import SwiftUI
 struct WindowReader: NSViewRepresentable {
     let onResolve: (NSWindow?) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        // Nil until the view enters the hierarchy, and a palette never moves between windows.
-        DispatchQueue.main.async { onResolve(view.window) }
-        return view
-    }
+    func makeNSView(context: Context) -> NSView { ReaderView(onResolve: onResolve) }
 
     func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class ReaderView: NSView {
+        let onResolve: (NSWindow?) -> Void
+
+        init(onResolve: @escaping (NSWindow?) -> Void) {
+            self.onResolve = onResolve
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                onResolve(window)
+            }
+        }
+    }
 }

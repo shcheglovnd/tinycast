@@ -32,6 +32,8 @@ final class PalettePanel: NSPanel, AnimatedPanel {
 
     /// SwiftUI's text fields all edit through the window's one shared field editor.
     private var fieldEditor: NSTextView? { firstResponder as? NSTextView }
+    private weak var paddedEditor: NSTextView?
+    private var originalEditorInset = NSSize.zero
 
     func selectAllFieldEditorText() {
         fieldEditor?.selectAll(nil)
@@ -46,6 +48,20 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         let selection = editor.selectedRange()
         guard selection.length == 0 else { return }
         editor.scrollRangeToVisible(selection)
+    }
+
+    func setLauncherEditorInset(_ width: CGFloat) {
+        if width == 0 || paddedEditor !== fieldEditor {
+            paddedEditor?.textContainerInset = originalEditorInset
+            paddedEditor = nil
+        }
+        guard width > 0, let editor = fieldEditor, !editor.hasMarkedText() else { return }
+        if paddedEditor == nil {
+            paddedEditor = editor
+            originalEditorInset = editor.textContainerInset
+        }
+        let inset = NSSize(width: originalEditorInset.width + width, height: originalEditorInset.height)
+        if editor.textContainerInset != inset { editor.textContainerInset = inset }
     }
 
     /// Nil while a selection can still collapse normally, or when the caret is not at an edge.
@@ -67,6 +83,7 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         // A transport's button is a first responder like any other; the search field outranks it.
         if let view = responder as? NSView, view.refusesKeyboardFocus { return false }
+        if responder !== firstResponder { setLauncherEditorInset(0) }
         guard super.makeFirstResponder(responder) else { return false }
         fieldEditor?.insertionPointColor = Self.caretColor
         trackComposition()
