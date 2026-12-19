@@ -24,24 +24,21 @@ struct GeminiGroundingTests {
         let scoped = grounded.continuing(with: messages, tools: [tool])
         let native = configuration.endpointURL(for: configuration.shape(for: grounded))
 
-        #expect(
-            native.absoluteString
-                == "https://generativelanguage.googleapis.com/v1beta/models/\(Self.model):streamGenerateContent?alt=sse"
-        )
+        #expect(native.absoluteString == "https://generativelanguage.googleapis.com/v1/interactions")
         #expect(configuration.shape(for: normal) == .openAICompatible)
         #expect(configuration.shape(for: scoped) == .openAICompatible)
         #expect(configuration.endpointURL.path.hasSuffix("/openai/chat/completions"))
 
         let body = AIRequestBody.make(grounded, configuration: configuration)
         let tools = try #require(body["tools"] as? [[String: Any]])
-        #expect(tools.count == 1)
-        #expect(tools.first?["google_search"] as? [String: String] == [:])
-        let system = try #require(body["systemInstruction"] as? [String: [[String: String]]])
-        #expect(system["parts"] == [["text": "Answer clearly."]])
-        let contents = try #require(body["contents"] as? [[String: Any]])
-        #expect(contents.compactMap { $0["role"] as? String } == ["user", "model", "user"])
-        let parts = try #require(contents.last?["parts"] as? [[String: Any]])
-        #expect(parts.last?["inlineData"] as? [String: String] == ["mimeType": "image/png", "data": "AQ=="])
+        #expect(tools as? [[String: String]] == [["type": "google_search"]])
+        #expect(body["stream"] as? Bool == true)
+        #expect(body["store"] as? Bool == false)
+        #expect(body["system_instruction"] as? String == "Answer clearly.")
+        let steps = try #require(body["input"] as? [[String: Any]])
+        #expect(steps.compactMap { $0["type"] as? String } == ["user_input", "model_output", "user_input"])
+        let parts = try #require(steps.last?["content"] as? [[String: String]])
+        #expect(parts.last == ["type": "image", "mime_type": "image/png", "data": "AQ=="])
     }
 
     @Test(arguments: [
@@ -66,14 +63,82 @@ struct GeminiGroundingTests {
         let plain = AIRequestBody.make(AIRequest(messages: messages), configuration: configuration)
         let grounded = AIRequestBody.make(
             AIRequest(messages: messages, webSearch: true), configuration: configuration)
-        let generation = try #require(grounded["generationConfig"] as? [String: Any])
+        let generation = try #require(grounded["generation_config"] as? [String: Any])
         if effort == "auto" || effort == "default" {
             #expect(plain["reasoning_effort"] == nil)
-            #expect(generation["thinkingConfig"] == nil)
+            #expect(generation["thinking_level"] == nil)
         } else {
             #expect(plain["reasoning_effort"] as? String == effort)
-            #expect(
-                generation["thinkingConfig"] as? [String: String] == ["thinkingLevel": effort.uppercased()])
+            #expect(generation["thinking_level"] as? String == effort)
+        }
+    }
+
+    @Test func geminiThinkingBudgetsUseGenerateContent() throws {
+        let configuration = AIHTTPConfiguration(
+            provider: .gemini, baseURL: Self.google, model: "gemini-2.5-flash", effort: "low")
+        let request = AIRequest(messages: [AIMessage(role: .user, text: "Hello")], webSearch: true)
+        let shape = configuration.shape(for: request)
+        #expect(shape == .geminiGrounded)
+        #expect(
+            configuration.endpointURL(for: shape).absoluteString
+                == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        let body = AIRequestBody.make(request, configuration: configuration)
+        let generation = try #require(body["generationConfig"] as? [String: Any])
+        #expect(generation["thinkingConfig"] as? [String: Int] == ["thinkingBudget": 1_024])
+    }
+
+    @Test func interactionsStreamTextAfterSuggestionsAndCollectCitationsBeforeCompletion() throws {
+        var decoder = AIStreamDecoder(shape: .geminiInteractions)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"interaction.created","interaction":{"object":"interaction","model":"gemini-test"}}
+            """)).isEmpty)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.start","step":{"type":"google_search_call"}}
+            """)) == [.searching(nil)])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"google_search_result","result":[{}]}}
+            """)).isEmpty)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"google_search_result","result":[{"search_suggestions":"\(Self.widget)"}]}}
+            """)) == [
+                .searched(nil), .geminiGrounding(GeminiGrounding(sources: [], suggestions: [Self.widget]))
+            ])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text","text":"Swift news"}}
+            """)) == [.text("Swift news")])
+        #expect(!decoder.isTerminal)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text","text":" today."}}
+            """)) == [.text(" today.")])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text_annotation_delta","annotations":[
+            {"type":"url_citation","title":"Swift","url":"https://swift.org/blog/"},
+            {"type":"url_citation","title":"Duplicate","url":"https://swift.org/blog/"},
+            {"type":"url_citation","title":"Ignore","url":"file:///private/ignore"}]}}
+            """)) == [
+                .geminiGrounding(GeminiGrounding(sources: [Self.source], suggestions: [Self.widget]))
+            ])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"interaction.completed","interaction":{"status":"completed","usage":{
+            "total_input_tokens":11,"total_output_tokens":18,"total_thought_tokens":4}}}
+            """)) == [
+                .usage(AIUsage(inputTokens: 11, outputTokens: 22, reasoningTokens: 4)), .finished
+            ])
+        #expect(decoder.isTerminal)
+    }
+
+    @Test func interactionsReleaseNoGroundedTextWithoutTheSuggestions() throws {
+        var decoder = AIStreamDecoder(shape: .geminiInteractions)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.start","step":{"type":"google_search_call"}}
+            """)) == [.searching(nil)])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text","text":"Still waiting"}}
+            """)).isEmpty)
+        #expect(throws: AIProviderError.malformedResponse) {
+            try decoder.feed(Self.frame("""
+                {"event_type":"interaction.completed","interaction":{"status":"completed"}}
+                """))
         }
     }
 
@@ -107,7 +172,7 @@ struct GeminiGroundingTests {
         #expect(
             try decoder.feed(end.dropFirst(17)) == [
                 .searching(nil), .searched(nil),
-                .geminiGrounding(GeminiGrounding(sources: [Self.source], suggestionsHTML: Self.widget)),
+                .geminiGrounding(GeminiGrounding(sources: [Self.source], suggestions: [Self.widget])),
                 .text("Swift news today.")
             ])
         #expect(
@@ -158,7 +223,7 @@ struct GeminiGroundingTests {
         let scratch = try ScratchDirectory("gemini-grounding")
         let date = Date(timeIntervalSince1970: 2_000_000_000)
         let store = ChatHistoryStore(directory: scratch.url, now: { date })
-        let grounding = GeminiGrounding(sources: [Self.source], suggestionsHTML: Self.widget)
+        let grounding = GeminiGrounding(sources: [Self.source], suggestions: [Self.widget])
         let answer = ChatMessage(
             role: .assistant, text: "Grounded news", sentAt: date, geminiGrounding: grounding)
         let session = ChatSession(

@@ -395,6 +395,9 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         case openAIResponses
         case anthropic
         case geminiGrounded
+        case geminiInteractions
+
+        var usesGoogleKey: Bool { self == .geminiGrounded || self == .geminiInteractions }
     }
 
     let provider: AIProviderKind
@@ -424,7 +427,8 @@ struct AIHTTPConfiguration: Equatable, Sendable {
         if provider == .gemini, request.webSearch, request.tools.isEmpty,
             provider.offersWebSearch(at: baseURL)
         {
-            return .geminiGrounded
+            return model.hasPrefix("gemini-2.5-") && requestedEffort != nil
+                ? .geminiGrounded : .geminiInteractions
         }
         return shape
     }
@@ -456,6 +460,8 @@ struct AIHTTPConfiguration: Equatable, Sendable {
             return baseURL.appending(path: "v1/messages")
         case .geminiGrounded:
             return GeminiGroundedRequest.endpoint(model: model)
+        case .geminiInteractions:
+            return GeminiInteractionsRequest.endpoint
         }
     }
 }

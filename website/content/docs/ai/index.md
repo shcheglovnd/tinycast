@@ -252,9 +252,10 @@ and header values are hidden from it.
 you turn it on.
 
 Web search is available through supported providers, including **Codex**, **OpenRouter**, and
-**Google Gemini** on Google's own endpoint. When Gemini searches, the chat shows its answer,
-source links, and Google search suggestions together. A turn addressed to an `@server` uses that
-tool server.
+**Google Gemini** on Google's own endpoint. When Gemini searches, the chat shows Google's search
+suggestions as the answer streams and adds the source list at the end. Gemini models using the
+older search endpoint may show the answer all at once. A turn addressed to an `@server` uses
+that tool server.
 
 Google can retain grounded prompts, context, and output for 30 days. Tinycast keeps the answer text
 in local chat history for up to 730 days. The live reply holds the sources and search suggestions.

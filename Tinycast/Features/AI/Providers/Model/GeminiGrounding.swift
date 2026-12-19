@@ -2,7 +2,14 @@ import Foundation
 
 struct GeminiGrounding: Equatable, Sendable {
     let sources: [ChatReference]
-    let suggestionsHTML: String
+    let suggestions: [String]
+
+    static func reference(title: String?, url: URL) -> ChatReference? {
+        guard url.scheme == "https", url.host() != nil, url.user() == nil, url.password() == nil else {
+            return nil
+        }
+        return ChatReference(title: title ?? ChatReference.host(of: url), url: url)
+    }
 }
 
 enum GeminiGroundedRequest {
@@ -118,7 +125,7 @@ struct GeminiGroundedStreamDecoder: Sendable {
         guard let suggestionsHTML, previousHTML != suggestionsHTML || !added.isEmpty else { return [] }
         let search: [AIStreamEvent] = previousHTML == nil ? [.searching(nil), .searched(nil)] : []
         return search + [
-            .geminiGrounding(GeminiGrounding(sources: sources, suggestionsHTML: suggestionsHTML))
+            .geminiGrounding(GeminiGrounding(sources: sources, suggestions: [suggestionsHTML]))
         ]
     }
 
@@ -175,10 +182,8 @@ struct GeminiGroundedStreamDecoder: Sendable {
 
         var sources: [ChatReference] {
             (groundingChunks ?? []).compactMap { chunk in
-                guard let web = chunk.web, let url = web.uri, url.scheme == "https", url.host() != nil,
-                    url.user() == nil, url.password() == nil
-                else { return nil }
-                return ChatReference(title: web.title ?? ChatReference.host(of: url), url: url)
+                guard let web = chunk.web, let url = web.uri else { return nil }
+                return GeminiGrounding.reference(title: web.title, url: url)
             }
         }
     }

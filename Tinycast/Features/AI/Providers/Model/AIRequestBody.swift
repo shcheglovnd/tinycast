@@ -3,13 +3,14 @@ import Foundation
 /// The JSON body each route expects. Pure on purpose: a wrong shape is a mid-conversation 400.
 enum AIRequestBody {
     static func make(
-        _ input: AIRequest, configuration: AIHTTPConfiguration
+        _ input: AIRequest, configuration: AIHTTPConfiguration, shape: AIHTTPConfiguration.APIShape? = nil
     ) -> [String: Any] {
-        switch configuration.shape(for: input) {
+        switch shape ?? configuration.shape(for: input) {
         case .openAIResponses: return responses(input, configuration: configuration)
         case .openAICompatible: return openAI(input, configuration: configuration)
         case .anthropic: return anthropic(input, configuration: configuration)
         case .geminiGrounded: return GeminiGroundedRequest.body(input, configuration: configuration)
+        case .geminiInteractions: return GeminiInteractionsRequest.body(input, configuration: configuration)
         }
     }
 

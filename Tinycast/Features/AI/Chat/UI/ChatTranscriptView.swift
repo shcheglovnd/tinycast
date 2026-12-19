@@ -298,6 +298,11 @@ private struct ChatMessageView: View, @MainActor Equatable {
             let references = references
             let segments = message.segments
             VStack(alignment: .leading, spacing: metrics.spacing.lg) {
+                if let grounding = message.geminiGrounding {
+                    ForEach(grounding.suggestions, id: \.self) { html in
+                        GeminiSearchSuggestionsView(html: html)
+                    }
+                }
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, segment in
                     Group {
                         switch segment {
@@ -325,9 +330,6 @@ private struct ChatMessageView: View, @MainActor Equatable {
                     ChatSuggestionChips(choices: parts.choices, onChoose: onChoose)
                 }
                 if !references.isEmpty { ChatSourcesView(references: references) }
-                if let grounding = message.geminiGrounding, message.state != .streaming {
-                    GeminiSearchSuggestionsView(html: grounding.suggestionsHTML)
-                }
             }
             .environment(\.chatCitations, ChatReferences.numbers(for: references))
         } else {

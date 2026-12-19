@@ -13,13 +13,13 @@ struct HTTPAIProvider: AIProvider {
         AIProviderStream { continuation in
             // Detached on purpose: the byte loop and JSON decoding never touch the main actor.
             let task = Task.detached {
-                let shape = configuration.shape(for: request)
-                let session = Self.makeSession(refusesRedirects: shape == .geminiGrounded)
+                let preferredShape = configuration.shape(for: request)
+                let session = Self.makeSession(refusesRedirects: preferredShape.usesGoogleKey)
                 defer { session.invalidateAndCancel() }
                 let secrets = [apiKey] + configuration.headers.values
                 do {
-                    let urlRequest = try makeURLRequest(request, shape: shape)
-                    let (bytes, response) = try await session.bytes(for: urlRequest)
+                    let (bytes, response, shape) = try await openStream(
+                        request, shape: preferredShape, session: session)
                     guard let response = response as? HTTPURLResponse else {
                         throw AIProviderError.responseFailed(
                             String(localized: "The provider returned an invalid HTTP response."))
@@ -70,6 +70,18 @@ struct HTTPAIProvider: AIProvider {
         }
     }
 
+    private func openStream(
+        _ input: AIRequest, shape: AIHTTPConfiguration.APIShape, session: URLSession
+    ) async throws -> (URLSession.AsyncBytes, URLResponse, AIHTTPConfiguration.APIShape) {
+        let (bytes, response) = try await session.bytes(for: makeURLRequest(input, shape: shape))
+        if shape == .geminiInteractions, (response as? HTTPURLResponse)?.statusCode == 404 {
+            let (legacyBytes, legacyResponse) = try await session.bytes(
+                for: makeURLRequest(input, shape: .geminiGrounded))
+            return (legacyBytes, legacyResponse, .geminiGrounded)
+        }
+        return (bytes, response, shape)
+    }
+
     private func makeURLRequest(
         _ input: AIRequest, shape: AIHTTPConfiguration.APIShape
     ) throws -> URLRequest {
@@ -81,14 +93,14 @@ struct HTTPAIProvider: AIProvider {
         applyAuthentication(to: &request, shape: shape)
         for (name, value) in configuration.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.httpBody = try JSONSerialization.data(
-            withJSONObject: AIRequestBody.make(input, configuration: configuration))
+            withJSONObject: AIRequestBody.make(input, configuration: configuration, shape: shape))
         return request
     }
 
     /// Every route's credential and its own identifying headers; the body knows none of this.
     private func applyAuthentication(to request: inout URLRequest, shape: AIHTTPConfiguration.APIShape) {
         switch shape {
-        case .geminiGrounded:
+        case .geminiGrounded, .geminiInteractions:
             if !apiKey.isEmpty { request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key") }
             request.setValue(Self.googleClientHeader, forHTTPHeaderField: "x-goog-api-client")
         case .openAICompatible, .openAIResponses:

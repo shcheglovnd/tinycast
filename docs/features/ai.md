@@ -436,8 +436,9 @@ Anthropic's catalog also states each model's `max_tokens`, kept in `AIConnection
 thinking model is never cut off by a cap below its own; a model whose ceiling was never read gets
 `AIRequest.defaultMaxOutputTokens` (32,000, the highest every Claude model accepts). `max_tokens`
 does not count against Anthropic's output rate limit, so the ceiling costs nothing unused. A picked level is sent as Responses' `reasoning.effort`, Chat Completions'
-`reasoning_effort`, Anthropic's `output_config.effort`, or Gemini's `thinkingConfig` on grounded
-turns. Auto and Default leave the effort unset. Levels and output limits are dropped whenever the base URL or provider
+`reasoning_effort`, Anthropic's `output_config.effort`, or Gemini's `thinking_level` on grounded
+Interactions turns. Explicit Gemini 2.5 budgets use `thinkingConfig` on `streamGenerateContent`.
+Auto and Default leave the effort unset. Levels and output limits are dropped whenever the base URL or provider
 changes, because they describe one destination. A chat and a Quick Action keep their own effort, so
 `AIProviderFactory` sends only one the model still offers (`offeredEffort`): an unticked level, or one
 left behind by a changed provider, is dropped rather than sent. The choice rides in
@@ -1012,11 +1013,13 @@ each as a host-labelled Markdown link after the span it cites, unless the reply 
 page, which is what `ChatReferences` reads as a source. An Anthropic `pause_turn` ends the reply
 where it paused.
 
-On Google's own Gemini endpoint, the search toggle routes unscoped turns to
-`streamGenerateContent` with `tools: [{"google_search": {}}]` and the saved key in the
-`x-goog-api-key` header. The transcript shows the answer, Google-supplied source links, and the
-search suggestions returned alongside it. The suggestions use an isolated web view with scripts and
-automatic remote loads disabled. An explicit `@server` uses the OpenAI-compatible tool route.
+On Google's own Gemini endpoint, the search toggle routes unscoped turns to the Interactions API
+with `google_search`, `stream: true`, `store: false`, and the saved key in the
+`x-goog-api-key` header. The transcript shows the returned search suggestions while the answer
+streams and adds the source list when the reply finishes. The suggestions use isolated web views
+with scripts and automatic remote loads disabled. Explicit Gemini 2.5 thinking budgets use
+`streamGenerateContent`, which also handles models the Interactions endpoint returns as not found.
+An explicit `@server` uses the OpenAI-compatible tool route.
 Grounded answer text stays in local chat history for up to 730 days. Sources and suggestions stay
 with the live reply. Grounded replies are excluded from iCloud, exported transcripts, model context,
 and generated chat titles.

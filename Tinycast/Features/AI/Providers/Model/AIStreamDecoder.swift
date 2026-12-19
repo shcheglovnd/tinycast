@@ -91,6 +91,7 @@ struct AIStreamDecoder: Sendable {
     private var thinkTags = AIThinkTagDecoder()
     private var responses: AIResponsesDecoder
     private var gemini = GeminiGroundedStreamDecoder()
+    private var interactions = GeminiInteractionsStreamDecoder()
     private var usage = AIUsage()
     private var partialToolCalls: [Int: PartialToolCall] = [:]
     private var toolCallIndices: [String: Int] = [:]
@@ -138,6 +139,7 @@ struct AIStreamDecoder: Sendable {
     private mutating func decode(_ payloads: [String]) throws -> [AIStreamEvent] {
         var events: [AIStreamEvent] = []
         for payload in payloads where !isTerminal {
+            if payload == "[DONE]", shape == .geminiInteractions { continue }
             if payload == "[DONE]", shape == .geminiGrounded {
                 events += try gemini.finish()
                 isTerminal = gemini.isTerminal
@@ -165,6 +167,9 @@ struct AIStreamDecoder: Sendable {
                 events.append(contentsOf: try decodeAnthropic(payload))
             case .geminiGrounded:
                 events.append(contentsOf: try gemini.decode(payload, secrets: secrets))
+            case .geminiInteractions:
+                events.append(contentsOf: try interactions.decode(payload, secrets: secrets))
+                isTerminal = interactions.isTerminal
             }
         }
         return events
