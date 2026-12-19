@@ -127,11 +127,32 @@ struct GeminiGroundingTests {
         #expect(decoder.isTerminal)
     }
 
+    @Test func interactionsStreamOrdinaryAnswersWithSearchAvailable() throws {
+        var decoder = AIStreamDecoder(shape: .geminiInteractions)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.start","step":{"type":"model_output"}}
+            """)).isEmpty)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text","text":"DETR uses object queries"}}
+            """)) == [.text("DETR uses object queries")])
+        #expect(!decoder.isTerminal)
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.delta","delta":{"type":"text","text":" to locate objects."}}
+            """)) == [.text(" to locate objects.")])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"interaction.completed","interaction":{"status":"completed"}}
+            """)) == [.finished])
+        #expect(decoder.isTerminal)
+    }
+
     @Test func interactionsReleaseNoGroundedTextWithoutTheSuggestions() throws {
         var decoder = AIStreamDecoder(shape: .geminiInteractions)
         #expect(try decoder.feed(Self.frame("""
-            {"event_type":"step.start","step":{"type":"google_search_call"}}
+            {"event_type":"step.delta","delta":{"type":"google_search_call"}}
             """)) == [.searching(nil)])
+        #expect(try decoder.feed(Self.frame("""
+            {"event_type":"step.start","step":{"type":"model_output"}}
+            """)).isEmpty)
         #expect(try decoder.feed(Self.frame("""
             {"event_type":"step.delta","delta":{"type":"text","text":"Still waiting"}}
             """)).isEmpty)

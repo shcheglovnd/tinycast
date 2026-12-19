@@ -44,6 +44,7 @@ struct GeminiInteractionsStreamDecoder: Sendable {
     private var sources: [ChatReference] = []
     private var suggestions: [String] = []
     private var hasSearch = false
+    private var hasModelOutput = false
     private var pendingText = ""
     private(set) var isTerminal = false
 
@@ -58,10 +59,11 @@ struct GeminiInteractionsStreamDecoder: Sendable {
                 AIProviderFailure.described(AIProviderFailure.stopped, said: event.error?.message, secrets: secrets))
         }
         switch event.eventType {
-        case "step.start" where event.step?.type == "google_search_call":
-            guard !hasSearch else { return [] }
-            hasSearch = true
-            return [.searching(nil)]
+        case "step.start" where event.step?.type == "google_search_call" || event.step?.type == "google_search_result":
+            return beginSearch()
+        case "step.start" where event.step?.type == "model_output":
+            hasModelOutput = true
+            return canShowText ? releasePendingText() : []
         case "step.delta":
             return event.delta.map { receive($0) } ?? []
         case "interaction.completed":
@@ -75,9 +77,11 @@ struct GeminiInteractionsStreamDecoder: Sendable {
         switch delta.type {
         case "text":
             guard let text = delta.text, !text.isEmpty else { return [] }
-            if !suggestions.isEmpty { return [.text(text)] }
+            if canShowText { return [.text(text)] }
             pendingText += text
             return []
+        case "google_search_call":
+            return beginSearch()
         case "google_search_result":
             hasSearch = true
             let needsSearchEnd = suggestions.isEmpty
@@ -101,6 +105,15 @@ struct GeminiInteractionsStreamDecoder: Sendable {
             return []
         }
     }
+
+    private mutating func beginSearch() -> [AIStreamEvent] {
+        guard !hasSearch else { return [] }
+        hasSearch = true
+        return [.searching(nil)]
+    }
+
+    /// Gemini reports search steps before the final output they ground.
+    private var canShowText: Bool { !suggestions.isEmpty || (hasModelOutput && !hasSearch) }
 
     private mutating func finish(_ interaction: Event.Interaction?) throws -> [AIStreamEvent] {
         guard let interaction, interaction.status == "completed" || interaction.status == "incomplete" else {

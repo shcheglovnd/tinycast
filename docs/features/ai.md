@@ -1015,7 +1015,8 @@ where it paused.
 
 On Google's own Gemini endpoint, the search toggle routes unscoped turns to the Interactions API
 with `google_search`, `stream: true`, `store: false`, and the saved key in the
-`x-goog-api-key` header. The transcript shows the returned search suggestions in a single
+`x-goog-api-key` header. When Gemini skips search, the final output step streams directly.
+The transcript shows the returned search suggestions in a single
 horizontally scrollable row under the search status and above the answer. The source list appears when
 the reply finishes. The original suggestion markup uses one isolated web view with scripts and automatic
 remote loads disabled. Explicit Gemini 2.5 thinking budgets use
